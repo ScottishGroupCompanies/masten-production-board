@@ -27,7 +27,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { TILE_MATERIALS, statusShort } from "@/data/board-schema";
+import { STOCK_STATUSES, TILE_MATERIALS, statusBucket, statusShort } from "@/data/board-schema";
 import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
 import { applyOrder, indicatorIndex, openCards, orderAgrees, planCardMove, sameOrder, type MovePlan, type OrderGroup } from "@/lib/board-drag";
 import type { BoardCard, BoardData, CardDetail } from "@/lib/board-types";
@@ -421,7 +421,7 @@ function FilterBar({
         <FilterSelect label="Label" value={filters.label} onChange={(label) => setFilters({ ...filters, label })} options={[{ value: "", label: "Any label" }, ...data.labels.map((label) => ({ value: label.id, label: label.name }))]} />
         <FilterSelect label="Assignee" value={filters.assignee} onChange={(assignee) => setFilters({ ...filters, assignee })} options={[{ value: "", label: "Anyone" }, { value: "none", label: "Unassigned" }, ...data.users.map((user) => ({ value: user.id, label: user.name }))]} />
         <FilterSelect label="Due" value={filters.due} onChange={(due) => setFilters({ ...filters, due })} options={[{ value: "", label: "Any due date" }, { value: "overdue", label: "Overdue" }, { value: "week", label: "Due in 7 days" }, { value: "none", label: "No due date" }]} />
-        <FilterSelect label="Materials" value={filters.material} onChange={(material) => setFilters({ ...filters, material })} options={[{ value: "", label: "Any material status" }, { value: "not_in_stock", label: "To order" }, { value: "ordered", label: "On order" }, { value: "needs_human_check", label: "Pending" }, { value: "in_stock", label: "In stock" }, { value: "here", label: "Here" }, { value: "discontinued_attention", label: "Discontinued" }]} />
+        <FilterSelect label="Materials" value={filters.material} onChange={(material) => setFilters({ ...filters, material })} options={[{ value: "", label: "Any material status" }, ...STOCK_STATUSES.map((status) => ({ value: status.id, label: status.label }))]} />
         <Button type="button" variant={dragLocked ? "default" : "outline"} onClick={onToggleDragLock} aria-pressed={dragLocked}>
           {dragLocked ? <Lock /> : <LockOpen />}
           {dragLocked ? "Unlock dragging" : "Lock dragging"}
@@ -625,8 +625,11 @@ function CardFace({
       className={`overflow-hidden rounded-lg border bg-card shadow-sm select-none ${overlay ? "w-[276px] rotate-1 shadow-2xl ring-2 ring-[#1c2b26]/20" : ""} ${card.archived ? "opacity-70" : ""}`}
     >
       {card.coverAttachmentId && !overlay ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={`/api/attachments/${card.coverAttachmentId}`} alt="" className="h-16 w-full object-cover" />
+        <div className="flex h-44 items-center justify-center bg-[#ece7dc] sm:h-52">
+          {/* Full piece, letterboxed. A short cover crop made similar orders look the same. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/api/attachments/${card.coverAttachmentId}`} alt="" className="max-h-full max-w-full object-contain" />
+        </div>
       ) : null}
       <div className="p-2.5">
       <div className="flex items-start gap-2">
@@ -725,10 +728,11 @@ function tileSubtitle(card: BoardCard): string {
 }
 
 function statusTone(status: string) {
-  if (status === "in_stock" || status === "here") return "text-emerald-800";
-  if (status === "ordered") return "text-sky-800";
-  if (status === "not_in_stock") return "text-red-800";
-  if (status === "discontinued_attention") return "text-orange-800";
+  const bucket = statusBucket(status);
+  if (bucket === "in_house") return "text-emerald-800";
+  if (bucket === "on_order") return "text-sky-800";
+  if (bucket === "to_order") return "text-red-800";
+  if (bucket === "discontinued") return "text-orange-800";
   return "text-amber-900";
 }
 

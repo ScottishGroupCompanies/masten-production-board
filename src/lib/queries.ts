@@ -1,4 +1,4 @@
-import { kindLabel, type MaterialKind, type StockStatus } from "@/data/board-schema";
+import { kindLabel, statusesInBuckets, type MaterialKind, type StockStatus } from "@/data/board-schema";
 import { discontinuedStemSet } from "./discontinued";
 import { all, get } from "./db";
 import { cardTitle, isOverdue, shopToday } from "./format";
@@ -302,6 +302,7 @@ export async function getCard(id: string): Promise<CardDetail | null> {
 export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] }> {
   const today = shopToday();
   const stems = await discontinuedStemSet();
+  const purchasing = statusesInBuckets("to_order", "on_order");
   const rows = await all<{
     id: string;
     kind: string;
@@ -326,9 +327,10 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
      from material_lines
      join cards on cards.id = material_lines.card_id
      join lists on lists.id = cards.list_id
-     where material_lines.stock_status in ('not_in_stock', 'ordered')
+     where material_lines.stock_status in (${purchasing.map(() => "?").join(", ")})
        and cards.archived = 0 and lists.kind = 'production'
      order by material_lines.vendor, cards.due_date`,
+    purchasing,
   );
   return {
     today,

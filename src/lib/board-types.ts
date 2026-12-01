@@ -117,7 +117,7 @@ export type CardInput = {
   labelNames?: string[];
   assigneeEmails?: string[];
   customFields?: Record<string, string>;
-  materials?: { kind: string; itemCode: string; vendor?: string; stockStatus?: string; description?: string }[];
+  materials?: { kind: string; itemCode: string; vendor?: string; stockStatus?: string; shopStatus?: string; description?: string }[];
   replaceMaterials?: boolean;
   ensureDefaults?: boolean;
 };

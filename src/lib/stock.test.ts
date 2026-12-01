@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { parseStatus } from "@/data/board-schema";
 import { canEditBoard, isDiscontinuedPath } from "./access";
 import { isRedoAlias, isRemovedList, listKey } from "./board-lists";
 import { tidyContact } from "./contact";
@@ -37,6 +38,41 @@ describe("retired lists", () => {
     assert.equal(isRedoAlias("Jersey Re-Do's"), true);
     assert.equal(isRedoAlias("Re-do's"), false);
     assert.equal(isRedoAlias("Chop and Join"), false);
+  });
+});
+
+describe("merged material status", () => {
+  test("collapses shop-status spellings that mean the same thing", () => {
+    assert.equal(parseStatus("Order Placed"), "ordered");
+    assert.equal(parseStatus("Ordered"), "ordered");
+    assert.equal(parseStatus("VERIFY"), "needs_human_check");
+    assert.equal(parseStatus("Check Stock"), "needs_human_check");
+    assert.equal(parseStatus("STATUS ?"), "needs_human_check");
+    assert.equal(parseStatus("B.O. / OS"), "backorder");
+    assert.equal(parseStatus("B.O / O.S."), "backorder");
+    assert.equal(parseStatus("Backordered DO NOT USE"), "backorder");
+    assert.equal(parseStatus("Here"), "here");
+    assert.equal(parseStatus("Here & Joined"), "here_joined");
+    assert.equal(parseStatus("Typeset Done"), "done");
+    assert.equal(parseStatus("Here or Shared DO NOT USE"), "shared");
+    assert.equal(parseStatus("On Order Sheet"), "on_order_sheet");
+  });
+
+  test("a sheet check does not wipe a more specific in-shop status", () => {
+    const inStock = discontinuedStems(["C9893"]);
+    const stems = discontinuedStems([]);
+    assert.equal(
+      statusFromSheet({ kind: "top_mat", itemCode: "C9893", current: "here_joined", inStock, stems }),
+      null,
+    );
+    assert.equal(
+      statusFromSheet({ kind: "top_mat", itemCode: "C9999", current: "on_order_sheet", inStock, stems }),
+      null,
+    );
+    assert.equal(
+      statusFromSheet({ kind: "top_mat", itemCode: "C9893", current: "here_joined", inStock: discontinuedStems([]), stems: discontinuedStems(["C9893D"]) }),
+      null,
+    );
   });
 });
 

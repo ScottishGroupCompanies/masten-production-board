@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { changeMaterialStatus } from "@/app/actions";
 import { Button } from "@/components/ui/button";
+import { statusBucket } from "@/data/board-schema";
 import type { OrderLine } from "@/lib/board-types";
 import { formatShopDate } from "@/lib/format";
 
@@ -13,7 +14,7 @@ const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
 export function ToOrderView({ lines }: { lines: OrderLine[] }) {
   const [showOrdered, setShowOrdered] = useState(false);
-  const visible = lines.filter((line) => (showOrdered ? line.stockStatus === "ordered" : line.stockStatus === "not_in_stock"));
+  const visible = lines.filter((line) => statusBucket(line.stockStatus) === (showOrdered ? "on_order" : "to_order"));
   const groups = useMemo(() => groupLines(visible), [visible]);
   return (
     <div className="h-full overflow-y-auto">
@@ -27,10 +28,10 @@ export function ToOrderView({ lines }: { lines: OrderLine[] }) {
           </div>
           <div className="flex gap-2">
             <Button variant={showOrdered ? "outline" : "default"} onClick={() => setShowOrdered(false)}>
-              To order ({lines.filter((line) => line.stockStatus === "not_in_stock").length})
+              To order ({lines.filter((line) => statusBucket(line.stockStatus) === "to_order").length})
             </Button>
             <Button variant={showOrdered ? "default" : "outline"} onClick={() => setShowOrdered(true)}>
-              On order ({lines.filter((line) => line.stockStatus === "ordered").length})
+              On order ({lines.filter((line) => statusBucket(line.stockStatus) === "on_order").length})
             </Button>
           </div>
         </div>
