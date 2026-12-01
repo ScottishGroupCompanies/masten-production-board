@@ -1,7 +1,10 @@
 import { randomUUID } from "crypto";
+import { CUSTOM_FIELD_KIND, parseStatus, type MaterialKind } from "@/data/board-schema";
 import { isRedoAlias, isRemovedList, REDO_LIST_NAME } from "./board-lists";
+import { discontinuedStemSet } from "./discontinued";
 import { all, run, transaction } from "./db";
 import { removeUpload } from "./storage";
+import { coerceStatus } from "./stock";
 
 /**
  * Rename Jersey Reduce / Jersey Re-Do's to Re-do's without changing the list id,
@@ -80,18 +83,89 @@ export async function removeUnusedLists(): Promise<RetiredLists> {
   return { lists: removedNames, cards };
 }
 
+const PACK_ORDERING = [
+  "not_in_stock",
+  "ordered",
+  "on_order_sheet",
+  "on_spreadsheet",
+  "order_after_stretch",
+  "mill_moulding",
+  "backorder",
+];
+
 /** Glass and foam are shop pack stock. They are never left as To Order or On Order. */
 export async function normalizePackMaterials(): Promise<number> {
+  const marks = PACK_ORDERING.map(() => "?").join(", ");
   const rows = await all<{ id: string }>(
-    "select id from material_lines where kind in ('glazing', 'backing') and stock_status in ('not_in_stock', 'ordered')",
+    `select id from material_lines where kind in ('glazing', 'backing') and stock_status in (${marks})`,
+    PACK_ORDERING,
   );
   if (!rows.length) return 0;
   await transaction(async (tx) => {
     await tx.run(
-      "update material_lines set stock_status = 'in_stock' where kind in ('glazing', 'backing') and stock_status in ('not_in_stock', 'ordered')",
+      `update material_lines set stock_status = 'in_stock' where kind in ('glazing', 'backing') and stock_status in (${marks})`,
+      PACK_ORDERING,
     );
   });
   return rows.length;
+}
+
+/**
+ * Copy each material's Shop Status into the single material status, then clear
+ * the shop-status value. Shop status wins over the older inventory status.
+ * Glass, foam, and discontinued rules still apply. Safe to run again.
+ */
+export async function mergeShopStatuses(): Promise<{ updated: number; created: number }> {
+  const fields = await all<{ id: string; name: string }>("select id, name from custom_fields");
+  const materialFields = fields.filter((field) => {
+    const kind = CUSTOM_FIELD_KIND[field.name];
+    return kind && kind !== "art" && kind !== "quantity";
+  });
+  if (!materialFields.length) return { updated: 0, created: 0 };
+  const ids = materialFields.map((field) => field.id);
+  const kindByField = new Map(materialFields.map((field) => [field.id, CUSTOM_FIELD_KIND[field.name] as MaterialKind]));
+  const values = await all<{ card_id: string; field_id: string; option_label: string }>(
+    `select card_id, field_id, option_label from card_field_values where field_id in (${ids.map(() => "?").join(", ")})`,
+    ids,
+  );
+  if (!values.length) return { updated: 0, created: 0 };
+  const stems = await discontinuedStemSet();
+  let updated = 0;
+  let created = 0;
+  await transaction(async (tx) => {
+    for (const value of values) {
+      const kind = kindByField.get(value.field_id);
+      const status = parseStatus(value.option_label);
+      if (!kind || !status) continue;
+      const lines = await tx.all<{ id: string; item_code: string; stock_status: string }>(
+        "select id, item_code, stock_status from material_lines where card_id = ? and kind = ?",
+        [value.card_id, kind],
+      );
+      if (!lines.length) {
+        const position = await tx.all<{ position: number }>(
+          "select coalesce(max(position), -1) as position from material_lines where card_id = ?",
+          [value.card_id],
+        );
+        const next = coerceStatus(kind, "Unspecified", status, stems);
+        await tx.run(
+          "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status) values (?, ?, ?, ?, ?, '', ?)",
+          [randomUUID(), value.card_id, Number(position[0]?.position ?? -1) + 1, kind, "Unspecified", next],
+        );
+        created += 1;
+      } else {
+        for (const line of lines) {
+          const next = coerceStatus(kind, line.item_code, status, stems);
+          if (next === line.stock_status) continue;
+          await tx.run("update material_lines set stock_status = ? where id = ?", [next, line.id]);
+          updated += 1;
+        }
+      }
+      await tx.run("delete from card_field_values where card_id = ? and field_id = ?", [value.card_id, value.field_id]);
+      await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), value.card_id]);
+    }
+  });
+  if (updated || created) console.log(`Merged shop status into material status (${updated} updated, ${created} lines added).`);
+  return { updated, created };
 }
 
 /** The Production checklist is no longer part of a card. */

@@ -46,14 +46,83 @@ export const MATERIAL_KINDS = [
 
 export type MaterialKind = (typeof MATERIAL_KINDS)[number]["id"];
 
+/**
+ * One status list for each material. Inventory words and the old Shop Status
+ * dropdowns are the same field. Synonyms share an id; see STATUS_ALIASES.
+ *
+ * bucket:
+ * - to_order: still needs to be purchased (To order page)
+ * - on_order: already purchased or backordered (On order page)
+ * - in_house: on hand, or supplied by the customer
+ * - pending: nobody has decided yet
+ * - discontinued: cannot be ordered
+ */
 export const STOCK_STATUSES = [
-  { id: "in_stock", label: "In Stock", short: "In Stock" },
-  { id: "not_in_stock", label: "To Order", short: "To Order" },
-  { id: "needs_human_check", label: "Pending", short: "Pending" },
-  { id: "ordered", label: "On Order", short: "On Order" },
-  { id: "here", label: "Here", short: "Here" },
-  { id: "discontinued_attention", label: "Discontinued – not in stock, needs attention", short: "Discontinued" },
+  { id: "in_stock", label: "In Stock", short: "In Stock", group: "stock", bucket: "in_house", rank: 5 },
+  { id: "not_in_stock", label: "To Order", short: "To Order", group: "stock", bucket: "to_order", rank: 0 },
+  { id: "needs_human_check", label: "Pending", short: "Pending", group: "stock", bucket: "pending", rank: 3 },
+  { id: "ordered", label: "On Order", short: "On Order", group: "stock", bucket: "on_order", rank: 2 },
+  { id: "here", label: "Here", short: "Here", group: "stock", bucket: "in_house", rank: 5 },
+  { id: "discontinued_attention", label: "Discontinued – not in stock, needs attention", short: "Discontinued", group: "stock", bucket: "discontinued", rank: 1 },
+  { id: "on_order_sheet", label: "On Order Sheet", short: "On Order Sheet", group: "ordering", bucket: "to_order", rank: 0 },
+  { id: "on_spreadsheet", label: "On Spreadsheet", short: "On Spreadsheet", group: "ordering", bucket: "to_order", rank: 0 },
+  { id: "order_after_stretch", label: "Order After Stretch", short: "After Stretch", group: "ordering", bucket: "to_order", rank: 0 },
+  { id: "mill_moulding", label: "Mill Moulding", short: "Mill", group: "ordering", bucket: "to_order", rank: 0 },
+  { id: "backorder", label: "Backorder", short: "Backorder", group: "ordering", bucket: "on_order", rank: 2 },
+  { id: "here_joined", label: "Here & Joined", short: "Here & Joined", group: "shop", bucket: "in_house", rank: 4 },
+  { id: "here_customer", label: "Here (Customer)", short: "Here (Customer)", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "here_metal", label: "Here (Metal Frame)", short: "Here (Metal)", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "here_needs_join", label: "Here Needs Join", short: "Needs Join", group: "shop", bucket: "in_house", rank: 4 },
+  { id: "here_cut_join", label: "Here Cut & Join", short: "Cut & Join", group: "shop", bucket: "in_house", rank: 4 },
+  { id: "in_stock_chop_join", label: "In-Stock Chop & Join", short: "Chop & Join", group: "shop", bucket: "in_house", rank: 4 },
+  { id: "readymade", label: "Readymade", short: "Readymade", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "customer", label: "Customer", short: "Customer", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "shared", label: "Shared", short: "Shared", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "cut_join", label: "Cut & Join", short: "Cut & Join", group: "shop", bucket: "in_house", rank: 4 },
+  { id: "joined", label: "Joined", short: "Joined", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "stretched", label: "Stretched", short: "Stretched", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "done", label: "Done", short: "Done", group: "shop", bucket: "in_house", rank: 5 },
+  { id: "reserved", label: "Reserved", short: "Reserved", group: "shop", bucket: "in_house", rank: 4 },
+  { id: "disc_here_join", label: "DISC Here & Needs Joined", short: "DISC Join", group: "shop", bucket: "in_house", rank: 4 },
+  { id: "disc_in_stock_cut", label: "DISC In-Stock Cut & Join", short: "DISC Cut", group: "shop", bucket: "in_house", rank: 4 },
 ] as const;
+
+export type StatusBucket = (typeof STOCK_STATUSES)[number]["bucket"];
+
+export function statusBucket(status: string): StatusBucket | null {
+  return STOCK_STATUSES.find((item) => item.id === status)?.bucket ?? null;
+}
+
+export function statusRank(status: string): number {
+  return STOCK_STATUSES.find((item) => item.id === status)?.rank ?? 3;
+}
+
+/** Physically in the shop, or a discontinued piece we already have. Not the plain "In Stock" sheet flag. */
+export function isPhysicalHere(status: string): boolean {
+  return (
+    status === "here" ||
+    status === "here_joined" ||
+    status === "here_customer" ||
+    status === "here_metal" ||
+    status === "here_needs_join" ||
+    status === "here_cut_join" ||
+    status === "in_stock_chop_join" ||
+    status === "readymade" ||
+    status === "customer" ||
+    status === "shared" ||
+    status === "cut_join" ||
+    status === "joined" ||
+    status === "stretched" ||
+    status === "done" ||
+    status === "reserved" ||
+    status === "disc_here_join" ||
+    status === "disc_in_stock_cut"
+  );
+}
+
+export function statusesInBuckets(...buckets: StatusBucket[]): StockStatus[] {
+  return STOCK_STATUSES.filter((item) => buckets.includes(item.bucket)).map((item) => item.id);
+}
 
 /** Sheet sizes the shop actually orders. The first size the piece fits, in either orientation, wins. */
 export const MAT_ORDER_SIZES: { width: number; height: number; label: string }[] = [
@@ -138,9 +207,15 @@ const STATUS_ALIASES: Record<string, StockStatus> = {
   needs_human_check: "needs_human_check",
   "needs human check": "needs_human_check",
   pending: "needs_human_check",
+  verify: "needs_human_check",
+  "verify if in-stock": "needs_human_check",
+  "verify if in stock": "needs_human_check",
+  "check stock": "needs_human_check",
+  "status ?": "needs_human_check",
   ordered: "ordered",
   "on order": "ordered",
   on_order: "ordered",
+  "order placed": "ordered",
   here: "here",
   to_order: "not_in_stock",
   "to order": "not_in_stock",
@@ -148,6 +223,52 @@ const STATUS_ALIASES: Record<string, StockStatus> = {
   discontinued_attention: "discontinued_attention",
   "discontinued – not in stock, needs attention": "discontinued_attention",
   "discontinued - not in stock, needs attention": "discontinued_attention",
+  "on order sheet": "on_order_sheet",
+  on_order_sheet: "on_order_sheet",
+  "on spreadsheet": "on_spreadsheet",
+  on_spreadsheet: "on_spreadsheet",
+  "order after stretch": "order_after_stretch",
+  order_after_stretch: "order_after_stretch",
+  "mill moulding": "mill_moulding",
+  "mill molding": "mill_moulding",
+  mill_moulding: "mill_moulding",
+  backorder: "backorder",
+  "b.o. / os": "backorder",
+  "b.o. / o.s.": "backorder",
+  "b.o / o.s.": "backorder",
+  "b.o./os": "backorder",
+  "backordered do not use": "backorder",
+  "back ordered do not use": "backorder",
+  "here & joined": "here_joined",
+  "here and joined": "here_joined",
+  here_joined: "here_joined",
+  "here (customer)": "here_customer",
+  here_customer: "here_customer",
+  "here (metal frame)": "here_metal",
+  here_metal: "here_metal",
+  "here needs join": "here_needs_join",
+  here_needs_join: "here_needs_join",
+  "here cut & join": "here_cut_join",
+  here_cut_join: "here_cut_join",
+  "in-stock chop & join": "in_stock_chop_join",
+  "in stock chop & join": "in_stock_chop_join",
+  in_stock_chop_join: "in_stock_chop_join",
+  readymade: "readymade",
+  customer: "customer",
+  shared: "shared",
+  "here or shared do not use": "shared",
+  "cut & join": "cut_join",
+  cut_join: "cut_join",
+  joined: "joined",
+  stretched: "stretched",
+  done: "done",
+  "typeset done": "done",
+  reserved: "reserved",
+  "disc here & needs joined": "disc_here_join",
+  disc_here_join: "disc_here_join",
+  "disc in-stock cut & join": "disc_in_stock_cut",
+  "disc in stock cut & join": "disc_in_stock_cut",
+  disc_in_stock_cut: "disc_in_stock_cut",
 };
 
 export function parseKind(value: string): MaterialKind | null {

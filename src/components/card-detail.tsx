@@ -35,7 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CUSTOM_FIELD_KIND, MATERIAL_KINDS, STOCK_STATUSES, kindLabel, statusLabel } from "@/data/board-schema";
+import { CUSTOM_FIELD_KIND, MATERIAL_KINDS, STOCK_STATUSES, kindLabel } from "@/data/board-schema";
 import { tidyContact } from "@/lib/contact";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
@@ -95,7 +95,7 @@ export function CardDetailView({
 
   return (
     <div className="h-full overflow-y-auto bg-[#f6f3ec] text-zinc-900">
-      <div className={`relative flex items-start bg-[#e4e6e9] ${cover ? "h-52" : "h-16"}`}>
+      <div className={`relative flex items-center justify-center bg-[#e4e6e9] ${cover ? "h-72 sm:h-96" : "h-16"}`}>
         <label className="absolute top-4 left-4 z-10">
           <span className="sr-only">Move to list</span>
           <select
@@ -114,7 +114,7 @@ export function CardDetailView({
         </label>
         {cover ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={`/api/attachments/${cover.id}`} alt="" className="ml-auto h-full max-w-[58%] object-cover" />
+          <img src={`/api/attachments/${cover.id}`} alt="" className="h-full max-w-full object-contain" />
         ) : null}
       </div>
 
@@ -292,39 +292,16 @@ export function CardDetailView({
             ))}
           </div>
           <div className="space-y-2">
-            {card.materials.map((line) => {
-              const field = card.fields.find((item) => CUSTOM_FIELD_KIND[item.name] === line.kind);
-              return (
-                <MaterialRow
-                  key={line.id}
-                  line={line}
-                  field={field}
-                  onChange={(status) => act(() => changeMaterialStatus(line.id, status, card.id))}
-                  onEdit={(input) => act(() => editMaterial(card.id, line.id, input))}
-                  onField={(value) => {
-                    if (!field) return;
-                    act(() => changeField(card.id, field.id, value));
-                  }}
-                  onRemove={() => act(() => removeMaterial(card.id, line.id), "Removed")}
-                />
-              );
-            })}
+            {card.materials.map((line) => (
+              <MaterialRow
+                key={line.id}
+                line={line}
+                onChange={(status) => act(() => changeMaterialStatus(line.id, status, card.id))}
+                onEdit={(input) => act(() => editMaterial(card.id, line.id, input))}
+                onRemove={() => act(() => removeMaterial(card.id, line.id), "Removed")}
+              />
+            ))}
           </div>
-          {card.fields.filter((field) => {
-            const kind = CUSTOM_FIELD_KIND[field.name];
-            if (!kind || kind === "art" || kind === "quantity") return false;
-            return !card.materials.some((line) => line.kind === kind);
-          }).length ? (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {card.fields.filter((field) => {
-                const kind = CUSTOM_FIELD_KIND[field.name];
-                if (!kind || kind === "art" || kind === "quantity") return false;
-                return !card.materials.some((line) => line.kind === kind);
-              }).map((field) => (
-                <FieldControl key={field.id} field={field} onChange={(value) => act(() => changeField(card.id, field.id, value))} />
-              ))}
-            </div>
-          ) : null}
           <form
             className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
             onSubmit={(event) => {
@@ -580,17 +557,13 @@ function DarkArea({ name, label, defaultValue }: { name: string; label: string; 
 
 function MaterialRow({
   line,
-  field,
   onChange,
   onEdit,
-  onField,
   onRemove,
 }: {
   line: MaterialView;
-  field?: CardDetail["fields"][number];
   onChange: (status: string) => void;
   onEdit: (input: { itemCode: string; vendor: string; kind: string }) => void;
-  onField: (value: string) => void;
   onRemove: () => void;
 }) {
   return (
@@ -600,17 +573,30 @@ function MaterialRow({
       </select>
       <Input aria-label="Item code" defaultValue={line.itemCode} className="h-10 border-zinc-300 bg-white" onBlur={(event) => { if (event.target.value !== line.itemCode) onEdit({ kind: line.kind, itemCode: event.target.value, vendor: line.vendor }); }} />
       <Input aria-label="Vendor" defaultValue={line.vendor} placeholder="Vendor" className="h-10 border-zinc-300 bg-white" onBlur={(event) => { if (event.target.value !== line.vendor) onEdit({ kind: line.kind, itemCode: line.itemCode, vendor: event.target.value }); }} />
-      <select aria-label={`${kindLabel(line.kind)} stock status`} value={line.stockStatus} onChange={(event) => onChange(event.target.value)} className="h-10 rounded-md border border-zinc-300 bg-white px-2 text-sm">
-        {STOCK_STATUSES.map((status) => <option key={status.id} value={status.id}>{statusLabel(status.id)}</option>)}
+      <select aria-label={`${kindLabel(line.kind)} status`} value={line.stockStatus} onChange={(event) => onChange(event.target.value)} className="h-10 rounded-md border border-zinc-300 bg-white px-2 text-sm sm:col-span-2">
+        <StatusOptions />
       </select>
-      {field && field.options.length ? (
-        <select aria-label={`${field.name} shop status`} value={field.value} onChange={(event) => onField(event.target.value)} className={`h-10 rounded-md border px-2 text-sm sm:col-span-2 ${toneClass(field.value)}`}>
-          <option value="">Shop status…</option>
-          {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
-        </select>
-      ) : null}
       <Button type="button" variant="ghost" className="text-zinc-800 sm:col-span-2 sm:justify-self-start" onClick={onRemove}>Remove</Button>
     </div>
+  );
+}
+
+function StatusOptions() {
+  const groups = [
+    ["stock", "Stock"],
+    ["ordering", "Ordering"],
+    ["shop", "In the shop"],
+  ] as const;
+  return (
+    <>
+      {groups.map(([id, label]) => (
+        <optgroup key={id} label={label}>
+          {STOCK_STATUSES.filter((status) => status.group === id).map((status) => (
+            <option key={status.id} value={status.id}>{status.label}</option>
+          ))}
+        </optgroup>
+      ))}
+    </>
   );
 }
 

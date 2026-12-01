@@ -16,6 +16,7 @@ const materialSchema = z.object({
   itemCode: z.string().min(1),
   vendor: z.string().optional(),
   stockStatus: z.string().optional(),
+  shopStatus: z.string().optional(),
   description: z.string().optional(),
 });
 
@@ -260,7 +261,8 @@ export async function stockOrder(workOrder: string, body: unknown) {
     materials: z.array(z.object({
       kind: z.string(),
       itemCode: z.string().optional(),
-      stockStatus: z.string(),
+      stockStatus: z.string().optional(),
+      shopStatus: z.string().optional(),
       description: z.string().optional(),
     })).min(1),
   }).safeParse(body);

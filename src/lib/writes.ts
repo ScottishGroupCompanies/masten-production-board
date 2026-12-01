@@ -21,15 +21,16 @@ function isUnique(error: unknown) {
 }
 
 export function normalizeMaterials(
-  lines: { kind: string; itemCode: string; vendor?: string; stockStatus?: string; description?: string }[] | undefined,
+  lines: { kind: string; itemCode: string; vendor?: string; stockStatus?: string; shopStatus?: string; description?: string }[] | undefined,
   ensureDefaults: boolean,
   stems: Set<string> = new Set(),
 ) {
   const parsed = (lines ?? []).map((line) => {
     const kind = parseKind(line.kind);
     if (!kind) throw new CardError(`Unknown material kind "${line.kind}".`);
-    const stockStatus = line.stockStatus ? parseStatus(line.stockStatus) : null;
-    if (line.stockStatus && !stockStatus) throw new CardError(`Unknown stock status "${line.stockStatus}".`);
+    const chosen = line.stockStatus || line.shopStatus;
+    const stockStatus = chosen ? parseStatus(chosen) : null;
+    if (chosen && !stockStatus) throw new CardError(`Unknown stock status "${chosen}".`);
     const status: StockStatus = stockStatus ?? defaultStatusFor(kind);
     const itemCode = line.itemCode.trim();
     const discontinued = descriptionSaysDiscontinued(line.description);
@@ -391,7 +392,7 @@ function codesMatch(left: string, right: string): boolean {
 
 export async function setMaterialLines(
   cardId: string,
-  updates: { kind: string; itemCode?: string; stockStatus: string; description?: string }[],
+  updates: { kind: string; itemCode?: string; stockStatus?: string; shopStatus?: string; description?: string }[],
   actor: Actor,
 ) {
   const stems = await discontinuedStemSet();
@@ -402,8 +403,10 @@ export async function setMaterialLines(
     for (const update of updates) {
       const kind = parseKind(update.kind);
       if (!kind) throw new CardError(`Unknown material kind "${update.kind}".`);
-      const parsedStatus = parseStatus(update.stockStatus);
-      if (!parsedStatus) throw new CardError(`Unknown stock status "${update.stockStatus}".`);
+      const chosen = update.stockStatus || update.shopStatus;
+      if (!chosen) throw new CardError("Provide stockStatus or shopStatus.");
+      const parsedStatus = parseStatus(chosen);
+      if (!parsedStatus) throw new CardError(`Unknown stock status "${chosen}".`);
       const lines = await tx.all<{ id: string; stock_status: string; item_code: string; vendor: string }>(
         "select id, stock_status, item_code, vendor from material_lines where card_id = ? and kind = ?",
         [cardId, kind],

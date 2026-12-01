@@ -1,5 +1,8 @@
 import {
   MAT_ORDER_SIZES,
+  isPhysicalHere,
+  statusBucket,
+  statusRank,
   type MaterialKind,
   type StockStatus,
 } from "@/data/board-schema";
@@ -20,15 +23,6 @@ export const MAT_KINDS = new Set<MaterialKind>(["top_mat", "second_mat", "third_
  * `glazing` is glass. `backing` is foam (the intake also accepts kind "foam").
  */
 export const PACK_KINDS = new Set<MaterialKind>(["glazing", "backing"]);
-
-const TILE_RANK: Record<StockStatus, number> = {
-  not_in_stock: 0,
-  discontinued_attention: 1,
-  ordered: 2,
-  needs_human_check: 3,
-  here: 4,
-  in_stock: 5,
-};
 
 export function defaultStatusFor(kind: string): StockStatus {
   if (FRAME_KINDS.has(kind as MaterialKind)) return "not_in_stock";
@@ -70,12 +64,14 @@ export function descriptionSaysDiscontinued(description: string | undefined): bo
   return Boolean(description && /discontinued/i.test(description));
 }
 
-const KEPT_WHEN_DISCONTINUED = new Set<StockStatus>(["in_stock", "here"]);
+const ORDERING_BUCKETS = new Set(["to_order", "on_order"]);
 
 /** Discontinued mats can only come from stock already on hand. They never become To Order or On Order. */
 export function coerceStatus(kind: string, itemCode: string, status: StockStatus, stems: Set<string>): StockStatus {
-  if (PACK_KINDS.has(kind as MaterialKind) && (status === "not_in_stock" || status === "ordered")) return "in_stock";
-  if (MAT_KINDS.has(kind as MaterialKind) && matchesDiscontinued(itemCode, stems) && !KEPT_WHEN_DISCONTINUED.has(status)) {
+  const bucket = statusBucket(status);
+  if (PACK_KINDS.has(kind as MaterialKind) && bucket && ORDERING_BUCKETS.has(bucket)) return "in_stock";
+  if (MAT_KINDS.has(kind as MaterialKind) && matchesDiscontinued(itemCode, stems)) {
+    if (status === "in_stock" || isPhysicalHere(status)) return status;
     return "discontinued_attention";
   }
   return status;
@@ -86,8 +82,10 @@ export function coerceStatus(kind: string, itemCode: string, status: StockStatus
  * Returns null when the line should stay as it is.
  *
  * A code on the sheet becomes In Stock, including a line that was On Order.
- * A code missing from the sheet becomes To Order, except On Order and Here
- * (already purchased or received) and discontinued mats.
+ * A more specific in-shop status (Here, Here & Joined, and the rest) is left as it is.
+ * A code missing from the sheet becomes To Order when the line is only In Stock or Pending.
+ * On Order, Here, and the shop's own steps stay put. Discontinued mats that are not
+ * physically here become Discontinued – not in stock, needs attention.
  */
 export function statusFromSheet(args: {
   kind: string;
@@ -99,13 +97,16 @@ export function statusFromSheet(args: {
   if (PACK_KINDS.has(args.kind as MaterialKind) || FRAME_KINDS.has(args.kind as MaterialKind)) return null;
   const onSheet = matchesDiscontinued(args.itemCode, args.inStock);
   const discontinued = MAT_KINDS.has(args.kind as MaterialKind) && matchesDiscontinued(args.itemCode, args.stems);
-  if (onSheet) return args.current === "in_stock" ? null : "in_stock";
+  if (onSheet) {
+    if (args.current === "in_stock" || isPhysicalHere(args.current)) return null;
+    return "in_stock";
+  }
   if (discontinued) {
-    return args.current === "discontinued_attention" || args.current === "here" ? null : "discontinued_attention";
+    return args.current === "discontinued_attention" || isPhysicalHere(args.current) ? null : "discontinued_attention";
   }
   if (!MAT_KINDS.has(args.kind as MaterialKind) && args.kind !== "fillet") return null;
-  if (args.current === "ordered" || args.current === "here" || args.current === "not_in_stock") return null;
-  return "not_in_stock";
+  if (args.current === "in_stock" || args.current === "needs_human_check") return "not_in_stock";
+  return null;
 }
 
 const DIMENSIONS = /(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i;
@@ -168,5 +169,5 @@ export function orderSizeFor(kind: string, size: string): string {
 export function urgentLine<T extends { kind: string; stockStatus: StockStatus }>(lines: T[], kind: string): T | null {
   const matches = lines.filter((line) => line.kind === kind);
   if (!matches.length) return null;
-  return [...matches].sort((a, b) => TILE_RANK[a.stockStatus] - TILE_RANK[b.stockStatus])[0];
+  return [...matches].sort((a, b) => statusRank(a.stockStatus) - statusRank(b.stockStatus))[0];
 }
