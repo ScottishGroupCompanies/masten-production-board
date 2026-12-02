@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { CUSTOM_FIELDS, LABELS, LISTS, slugId } from "@/data/board-schema";
-import { mergeShopStatuses, normalizePackMaterials, removeProductionChecklists, removeUnusedLists, renameRedoList } from "./board-maintenance";
+import { foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeProductionChecklists, removeUnusedLists, renameRedoList } from "./board-maintenance";
 import { adminCredentials, assertProductionConfig } from "./config";
 import { ensureReady, migrate, transaction } from "./db";
 import { hashPassword } from "./password";
@@ -98,6 +98,7 @@ export function ensureDatabase(): Promise<void> {
     await removeUnusedLists();
     await removeProductionChecklists();
     await mergeShopStatuses();
+    await foldFilletsIntoMaterials();
     await normalizePackMaterials();
   });
 }

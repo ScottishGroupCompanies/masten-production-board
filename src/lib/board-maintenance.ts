@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { CUSTOM_FIELD_KIND, parseStatus, type MaterialKind } from "@/data/board-schema";
+import { isFilletFieldName, isFilletKind } from "./fillets";
 import { isRedoAlias, isRemovedList, REDO_LIST_NAME } from "./board-lists";
 import { discontinuedStemSet } from "./discontinued";
 import { all, run, transaction } from "./db";
@@ -166,6 +167,59 @@ export async function mergeShopStatuses(): Promise<{ updated: number; created: n
   });
   if (updated || created) console.log(`Merged shop status into material status (${updated} updated, ${created} lines added).`);
   return { updated, created };
+}
+
+/**
+ * Fillets are material rows of kind fillet. Rename alias kinds, and turn a
+ * leftover Fillet(s) field into a row when one does not exist yet.
+ * Safe to run again.
+ */
+export async function foldFilletsIntoMaterials(): Promise<{ renamed: number; created: number }> {
+  const aliases = await all<{ id: string; kind: string }>("select id, kind from material_lines");
+  const rename = aliases.filter((row) => row.kind !== "fillet" && isFilletKind(row.kind));
+  const fields = await all<{ id: string; name: string }>("select id, name from custom_fields");
+  const filletFields = fields.filter((field) => isFilletFieldName(field.name));
+  const values = filletFields.length
+    ? await all<{ card_id: string; field_id: string; option_label: string }>(
+        `select card_id, field_id, option_label from card_field_values where field_id in (${filletFields.map(() => "?").join(", ")})`,
+        filletFields.map((field) => field.id),
+      )
+    : [];
+  if (!rename.length && !values.length) return { renamed: 0, created: 0 };
+  let created = 0;
+  await transaction(async (tx) => {
+    for (const row of rename) {
+      await tx.run("update material_lines set kind = 'fillet' where id = ?", [row.id]);
+    }
+    for (const value of values) {
+      const label = value.option_label.trim();
+      const status = label ? parseStatus(label) : null;
+      const existing = await tx.all<{ id: string }>(
+        "select id from material_lines where card_id = ? and kind = 'fillet'",
+        [value.card_id],
+      );
+      if (!existing.length && label) {
+        const position = await tx.all<{ position: number }>(
+          "select coalesce(max(position), -1) as position from material_lines where card_id = ?",
+          [value.card_id],
+        );
+        await tx.run(
+          "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status) values (?, ?, ?, 'fillet', ?, '', ?)",
+          [
+            randomUUID(),
+            value.card_id,
+            Number(position[0]?.position ?? -1) + 1,
+            status ? "Unspecified" : label,
+            status ?? "needs_human_check",
+          ],
+        );
+        created += 1;
+      }
+      await tx.run("delete from card_field_values where card_id = ? and field_id = ?", [value.card_id, value.field_id]);
+    }
+  });
+  if (rename.length || created) console.log(`Folded fillets into material rows (${rename.length} renamed, ${created} added).`);
+  return { renamed: rename.length, created };
 }
 
 /** The Production checklist is no longer part of a card. */

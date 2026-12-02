@@ -135,7 +135,7 @@ export const TILE_MATERIALS: { kind: MaterialKind; label: string }[] = [
   { kind: "top_mat", label: "Top mat" },
   { kind: "second_mat", label: "2nd mat" },
   { kind: "glazing", label: "Glass" },
-  { kind: "fillet", label: "Fillets" },
+  { kind: "fillet", label: "Fillet" },
 ];
 
 /** Custom field name → material kind. Art and DO (Quantity) stay in the Materials section too. */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseStatus } from "@/data/board-schema";
+import { foldFilletInputs } from "./fillets";
 import { canEditBoard, isDiscontinuedPath } from "./access";
 import { isRedoAlias, isRemovedList, listKey } from "./board-lists";
 import { tidyContact } from "./contact";
@@ -73,6 +74,34 @@ describe("merged material status", () => {
       statusFromSheet({ kind: "top_mat", itemCode: "C9893", current: "here_joined", inStock: discontinuedStems([]), stems: discontinuedStems(["C9893D"]) }),
       null,
     );
+  });
+});
+
+describe("fillets are material rows", () => {
+  test("maps a separate fillets payload onto Fillet rows and drops the custom field", () => {
+    const folded = foldFilletInputs(
+      [{ kind: "frame", itemCode: "LJ-1", stockStatus: "not_in_stock" }],
+      ["L-27", { code: "L151", vendor: "CDNV", stockStatus: "in_stock" }],
+      { "Fillet(s)": "Here", Art: "Here" },
+    );
+    assert.deepEqual(
+      folded.materials?.map((line) => line.kind + ":" + line.itemCode),
+      ["frame:LJ-1", "fillet:L-27", "fillet:L151"],
+    );
+    assert.equal(folded.materials?.find((line) => line.itemCode === "L-27")?.shopStatus, "Here");
+    assert.equal(folded.materials?.find((line) => line.itemCode === "L151")?.stockStatus, "in_stock");
+    assert.equal(folded.customFields?.["Fillet(s)"], undefined);
+    assert.equal(folded.customFields?.Art, "Here");
+  });
+
+  test("does not add a fillet code that is already a material", () => {
+    const folded = foldFilletInputs(
+      [{ kind: "fillets", itemCode: "L-27", stockStatus: "here" }],
+      ["L-27"],
+      undefined,
+    );
+    assert.equal(folded.materials?.length, 1);
+    assert.equal(folded.materials?.[0].kind, "fillet");
   });
 });
 
