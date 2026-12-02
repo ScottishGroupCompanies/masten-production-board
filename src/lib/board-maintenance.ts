@@ -94,7 +94,7 @@ const PACK_ORDERING = [
   "backorder",
 ];
 
-/** Glass and foam are shop pack stock. They are never left as To Order or On Order. */
+/** Glass and foam are shop pack stock. They are never left as To Order or Order Placed. */
 export async function normalizePackMaterials(): Promise<number> {
   const marks = PACK_ORDERING.map(() => "?").join(", ");
   const rows = await all<{ id: string }>(
@@ -220,6 +220,28 @@ export async function foldFilletsIntoMaterials(): Promise<{ renamed: number; cre
   });
   if (rename.length || created) console.log(`Folded fillets into material rows (${rename.length} renamed, ${created} added).`);
   return { renamed: rename.length, created };
+}
+
+/**
+ * The status id stays `ordered`. Older rows that stored the label "On Order"
+ * (or order_placed) are rewritten to that id. "On Order Sheet" is a different status and is left alone.
+ * Safe to run again.
+ */
+export async function canonicalizeOrderPlacedStatus(): Promise<number> {
+  const labels = ["On Order", "on order", "on_order", "ON_ORDER", "Order Placed", "order placed", "order_placed"];
+  const marks = labels.map(() => "?").join(", ");
+  const stock = await all<{ n: number | bigint }>(
+    `select count(*) as n from material_lines where stock_status in (${marks}) or prior_status in (${marks})`,
+    [...labels, ...labels],
+  );
+  const count = Number(stock[0]?.n ?? 0);
+  if (!count) return 0;
+  await transaction(async (tx) => {
+    await tx.run(`update material_lines set stock_status = 'ordered' where stock_status in (${marks})`, labels);
+    await tx.run(`update material_lines set prior_status = 'ordered' where prior_status in (${marks})`, labels);
+  });
+  console.log(`Renamed stored On Order labels to the Order Placed status (${count} lines).`);
+  return count;
 }
 
 /** The Production checklist is no longer part of a card. */

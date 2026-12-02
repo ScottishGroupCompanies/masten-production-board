@@ -54,7 +54,7 @@ export type MaterialKind = (typeof MATERIAL_KINDS)[number]["id"];
  *
  * bucket:
  * - to_order: still needs to be purchased (To order page)
- * - on_order: already purchased or backordered (On order page)
+ * - on_order: already purchased or backordered (Order Placed page)
  * - in_house: on hand, or supplied by the customer
  * - pending: nobody has decided yet
  * - discontinued: cannot be ordered
@@ -63,7 +63,7 @@ export const STOCK_STATUSES = [
   { id: "in_stock", label: "In Stock", short: "In Stock", group: "stock", bucket: "in_house", rank: 5 },
   { id: "not_in_stock", label: "To Order", short: "To Order", group: "stock", bucket: "to_order", rank: 0 },
   { id: "needs_human_check", label: "Pending", short: "Pending", group: "stock", bucket: "pending", rank: 3 },
-  { id: "ordered", label: "On Order", short: "On Order", group: "stock", bucket: "on_order", rank: 2 },
+  { id: "ordered", label: "Order Placed", short: "Order Placed", group: "stock", bucket: "on_order", rank: 2 },
   { id: "here", label: "Here", short: "Here", group: "stock", bucket: "in_house", rank: 5 },
   { id: "discontinued_attention", label: "Discontinued – not in stock, needs attention", short: "Discontinued", group: "stock", bucket: "discontinued", rank: 1 },
   { id: "on_order_sheet", label: "On Order Sheet", short: "On Order Sheet", group: "ordering", bucket: "to_order", rank: 0 },
@@ -218,6 +218,7 @@ const STATUS_ALIASES: Record<string, StockStatus> = {
   "on order": "ordered",
   on_order: "ordered",
   "order placed": "ordered",
+  order_placed: "ordered",
   here: "here",
   to_order: "not_in_stock",
   "to order": "not_in_stock",

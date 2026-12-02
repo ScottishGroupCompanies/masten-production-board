@@ -9,6 +9,7 @@ import { isOrderPdf, pdfFilename } from "./pdf";
 import { removeUpload, safeFilename, saveUpload } from "./storage";
 import { formatStamp } from "./format";
 import { ORDER_PLACED, NEW_WORK_ORDERS, placementDecision, placementNote } from "./order-placement";
+import { applyInvoiceNumbering } from "./invoice-numbering";
 import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, resolveDimensions } from "./stock";
 
 async function activity(tx: Tx, cardId: string, actor: Actor, kind: string, summary: string) {
@@ -204,6 +205,7 @@ export async function createWorkCard(input: CardInput, actor: Actor) {
       );
       await writeChildren(tx, id, labels, assignees, fields, materials);
       await activity(tx, id, actor, "created", `${actor.name} created this card in ${list.name}.`);
+      await applyInvoiceNumbering(tx, input.invoiceNumber?.trim() || null);
       return { id, listName: list.name, pieceIndex, materials };
     });
     await rememberDiscontinued(created.materials);
@@ -252,8 +254,16 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
       const stems = await discontinuedStemSet();
       const materials = input.replaceMaterials || input.materials ? normalizeMaterials(input.materials, false, stems) : null;
       const workOrder = input.workOrderNumber === undefined ? card.work_order_number : input.workOrderNumber?.trim() || null;
-      const pieceIndex = workOrder ? input.pieceIndex || card.piece_index || 1 : null;
+      let pieceIndex = workOrder ? input.pieceIndex || card.piece_index || 1 : null;
       const pieceCount = workOrder ? input.pieceCount || card.piece_count || 1 : null;
+      if (workOrder && pieceIndex != null && Number(pieceIndex) !== Number(card.piece_index)) {
+        const clash = await tx.all<{ id: string }>(
+          "select id from cards where work_order_number = ? and piece_index = ? and id != ?",
+          [workOrder, pieceIndex, id],
+        );
+        if (clash.length) pieceIndex = card.piece_index;
+      }
+      const nextInvoice = input.invoiceNumber === undefined ? card.invoice_number : input.invoiceNumber?.trim() || null;
       const dueDate = input.dueDate === undefined ? card.due_date : input.dueDate || null;
       const contact = contactFields(input, {
         phone: card.phone,
@@ -274,7 +284,7 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
          where id = ?`,
         [
           listId, input.customerName.trim(), contact.phone, contact.email, workOrder,
-          input.invoiceNumber === undefined ? card.invoice_number : input.invoiceNumber?.trim() || null,
+          nextInvoice,
           pieceIndex, pieceCount, size, dueDate,
           input.startDate === undefined ? card.start_date : input.startDate || null,
           input.sharedMats ?? card.shared_mats, input.artDescription ?? card.art_description,
@@ -295,6 +305,8 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
       if (input.labelNames) changes.push("labels");
       if (input.customFields) changes.push("custom fields");
       if (changes.length) await activity(tx, id, actor, "updated", `${actor.name} updated ${changes.join(", ")}.`);
+      await applyInvoiceNumbering(tx, nextInvoice);
+      if (card.invoice_number && card.invoice_number !== nextInvoice) await applyInvoiceNumbering(tx, card.invoice_number);
       return { listName, pieceIndex, materials };
     });
     if (updated.materials) await rememberDiscontinued(updated.materials);
@@ -449,7 +461,7 @@ export async function setMaterialStatus(materialId: string, status: string, acto
   });
 }
 
-/** Mark a To Order line On Order, or restore the status it had before that click. */
+/** Mark a To Order line Order Placed, or restore the status it had before that click. */
 export async function toggleMaterialOrdered(materialId: string, actor: Actor) {
   const stems = await discontinuedStemSet();
   await transaction(async (tx) => {
@@ -475,7 +487,7 @@ export async function toggleMaterialOrdered(materialId: string, actor: Actor) {
         current.card_id,
         actor,
         "material_status",
-        `${actor.name} cleared On Order on ${current.item_code} (${kindLabel(current.kind)}) and restored ${statusLabel(next)}.`,
+        `${actor.name} cleared Order Placed on ${current.item_code} (${kindLabel(current.kind)}) and restored ${statusLabel(next)}.`,
       );
     } else {
       const next = coerceStatus(current.kind, current.item_code, "ordered", stems);

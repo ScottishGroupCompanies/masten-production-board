@@ -8,6 +8,7 @@ import { getCard, piecesForWorkOrder } from "./queries";
 import { foldFilletInputs, isFilletKind, type LooseFillet } from "./fillets";
 import { applyStockCheck } from "./stock-sync";
 import { removeUpload } from "./storage";
+import { applyInvoiceNumbering, matchWorkOrderPiece, pieceForDisplay } from "./invoice-numbering";
 import { addNote, attachFile, createWorkCard, moveCard, setMaterialLines, updateWorkCard } from "./writes";
 
 const actor = { name: BOT_NAME, userId: null as string | null };
@@ -178,7 +179,7 @@ export async function upsertOrder(body: unknown) {
   const existing = await piecesForWorkOrder(data.workOrderNumber);
   const results = [];
   for (const piece of pieces) {
-    const match = existing.find((row) => row.piece_index === piece.pieceIndex);
+    const match = matchWorkOrderPiece(existing, piece.pieceIndex, pieces.length);
     if (match) {
       let input = toInput(data, piece, true);
       if (!piece.materials && input.materials) {
@@ -197,36 +198,46 @@ export async function upsertOrder(body: unknown) {
       }
       const updated = await updateWorkCard(match.id, input, actor);
       const card = await getCard(match.id);
-      results.push({ action: "updated" as const, id: match.id, pieceIndex: piece.pieceIndex, list: updated.listName, title: card?.title ?? "" });
+      results.push({ action: "updated" as const, id: match.id, pieceIndex: card?.pieceIndex ?? piece.pieceIndex, list: updated.listName, title: card?.title ?? "" });
     } else {
       const created = await createWorkCard(toInput(data, piece, false), actor);
       const card = await getCard(created.id);
-      results.push({ action: "created" as const, id: created.id, pieceIndex: piece.pieceIndex, list: created.listName, title: card?.title ?? "" });
+      results.push({ action: "created" as const, id: created.id, pieceIndex: card?.pieceIndex ?? piece.pieceIndex, list: created.listName, title: card?.title ?? "" });
     }
   }
-  const linkedOrders = data.invoiceNumber
+  const family = data.invoiceNumber
     ? await all<{ id: string; work_order_number: string | null; piece_index: number | null }>(
         `select id, work_order_number, piece_index from cards
-         where invoice_number = ? and work_order_number != ?
+         where invoice_number = ?
          order by work_order_number, piece_index`,
-        [data.invoiceNumber, data.workOrderNumber],
+        [data.invoiceNumber],
       )
     : [];
+  const orders = family.map((row) => row.work_order_number);
   return {
     workOrderNumber: data.workOrderNumber,
     invoiceNumber: data.invoiceNumber ?? null,
     results,
-    linkedOrders: linkedOrders.map((row) => ({
-      id: row.id,
-      workOrderNumber: row.work_order_number,
-      pieceIndex: row.piece_index,
-    })),
+    linkedOrders: family
+      .filter((row) => row.work_order_number !== data.workOrderNumber)
+      .map((row) => ({
+        id: row.id,
+        workOrderNumber: row.work_order_number,
+        pieceIndex: pieceForDisplay(
+          { workOrderNumber: row.work_order_number, pieceIndex: row.piece_index, pieceCount: null },
+          orders,
+        ).pieceIndex,
+      })),
   };
 }
 
 export async function deleteOrder(workOrder: string) {
   const pieces = await piecesForWorkOrder(workOrder);
   if (!pieces.length) throw new CardError(`No card for work order ${workOrder}.`, 404);
+  const invoices = await all<{ invoice_number: string | null }>(
+    "select distinct invoice_number from cards where work_order_number = ?",
+    [workOrder],
+  );
   const ids = pieces.map((piece) => piece.id);
   const files: { storage_key: string }[] = [];
   for (let index = 0; index < ids.length; index += D1_MAX_BOUND_PARAMETERS) {
@@ -253,6 +264,7 @@ export async function deleteOrder(workOrder: string) {
       await tx.run("delete from card_assignees where card_id = ?", [piece.id]);
       await tx.run("delete from cards where id = ?", [piece.id]);
     }
+    for (const invoice of invoices) await applyInvoiceNumbering(tx, invoice.invoice_number);
   });
   for (const file of files) await removeUpload(file.storage_key);
   return { workOrderNumber: workOrder, deleted: pieces.map((piece) => piece.id) };

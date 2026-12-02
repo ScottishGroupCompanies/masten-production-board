@@ -2,6 +2,7 @@ import { kindLabel, statusesInBuckets, type MaterialKind, type StockStatus } fro
 import { discontinuedStemSet } from "./discontinued";
 import { all, get } from "./db";
 import { cardTitle, isOverdue, shopToday } from "./format";
+import { pieceForDisplay } from "./invoice-numbering";
 import { isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
 import type { BoardCard, BoardData, CardDetail, MaterialView, OrderLine } from "./board-types";
 
@@ -104,6 +105,14 @@ export async function getBoard(): Promise<BoardData> {
     bucket.push(asMaterial(row));
     materialsByCard.set(row.card_id, bucket);
   }
+  const ordersByInvoice = new Map<string, (string | null)[]>();
+  for (const card of cards) {
+    const invoice = card.invoice_number?.trim();
+    if (!invoice) continue;
+    const orders = ordersByInvoice.get(invoice) ?? [];
+    orders.push(card.work_order_number);
+    ordersByInvoice.set(invoice, orders);
+  }
   return {
     today,
     revision: `${revisionRow?.revision ?? ""}:${Number(revisionRow?.n ?? 0)}:${meta?.value ?? ""}`,
@@ -114,6 +123,14 @@ export async function getBoard(): Promise<BoardData> {
       .map((card) => {
         const lines = materialsByCard.get(card.id) ?? [];
         const archived = Number(card.archived) === 1;
+        const shown = pieceForDisplay(
+          {
+            workOrderNumber: card.work_order_number,
+            pieceIndex: card.piece_index,
+            pieceCount: card.piece_count,
+          },
+          ordersByInvoice.get(card.invoice_number?.trim() ?? "") ?? [],
+        );
         return {
           id: card.id,
           listId: card.list_id,
@@ -123,8 +140,8 @@ export async function getBoard(): Promise<BoardData> {
             customerName: card.customer_name,
             workOrderNumber: card.work_order_number,
             invoiceNumber: card.invoice_number,
-            pieceIndex: card.piece_index,
-            pieceCount: card.piece_count,
+            pieceIndex: shown.pieceIndex,
+            pieceCount: shown.pieceCount,
             size: card.size,
             phone: card.phone,
           }),
@@ -132,8 +149,8 @@ export async function getBoard(): Promise<BoardData> {
           phone: card.phone,
           workOrderNumber: card.work_order_number,
           invoiceNumber: card.invoice_number,
-          pieceIndex: card.piece_index,
-          pieceCount: card.piece_count,
+          pieceIndex: shown.pieceIndex,
+          pieceCount: shown.pieceCount,
           size: card.size,
           dueDate: card.due_date,
           startDate: card.start_date,
@@ -230,16 +247,27 @@ export async function getCard(id: string): Promise<CardDetail | null> {
         [customerList.id],
       )
     : [];
-  const titleOf = (item: CardRow) =>
-    cardTitle({
+  const titleOf = (item: CardRow) => {
+    const shown = pieceForDisplay(
+      {
+        workOrderNumber: item.work_order_number,
+        pieceIndex: item.piece_index,
+        pieceCount: item.piece_count,
+      },
+      board.cards
+        .filter((mate) => mate.invoiceNumber && mate.invoiceNumber === item.invoice_number)
+        .map((mate) => mate.workOrderNumber),
+    );
+    return cardTitle({
       customerName: item.customer_name,
       workOrderNumber: item.work_order_number,
       invoiceNumber: item.invoice_number,
-      pieceIndex: item.piece_index,
-      pieceCount: item.piece_count,
+      pieceIndex: shown.pieceIndex,
+      pieceCount: shown.pieceCount,
       size: item.size,
       phone: item.phone,
     });
+  };
   return {
     ...card,
     listName: row.list_name ?? "",
@@ -335,9 +363,19 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
      order by material_lines.vendor, cards.due_date`,
     purchasing,
   );
+  const invoiceOrders = await workOrdersByInvoice(rows.map((row) => row.invoice_number));
   return {
     today,
-    lines: rows.filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems)).map((row) => ({
+    lines: rows.filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems)).map((row) => {
+      const shown = pieceForDisplay(
+        {
+          workOrderNumber: row.work_order_number,
+          pieceIndex: row.piece_index,
+          pieceCount: row.piece_count,
+        },
+        invoiceOrders.get(row.invoice_number?.trim() ?? "") ?? [],
+      );
+      return {
       materialId: row.id,
       kind: row.kind,
       kindLabel: kindLabel(row.kind),
@@ -348,8 +386,8 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
       customerName: row.customer_name,
       workOrderNumber: row.work_order_number,
       invoiceNumber: row.invoice_number,
-      pieceIndex: row.piece_index,
-      pieceCount: row.piece_count,
+      pieceIndex: shown.pieceIndex,
+      pieceCount: shown.pieceCount,
       size: row.size,
       orderSize: orderSizeFor(row.kind, row.size),
       dueDate: row.due_date,
@@ -361,13 +399,36 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
         customerName: row.customer_name,
         workOrderNumber: row.work_order_number,
         invoiceNumber: row.invoice_number,
-        pieceIndex: row.piece_index,
-        pieceCount: row.piece_count,
+        pieceIndex: shown.pieceIndex,
+        pieceCount: shown.pieceCount,
         size: row.size,
         phone: row.phone,
       }),
-    })),
+    };
+    }),
   };
+}
+
+async function workOrdersByInvoice(invoices: (string | null)[]): Promise<Map<string, (string | null)[]>> {
+  const map = new Map<string, (string | null)[]>();
+  const unique = [...new Set(invoices.flatMap((invoice) => {
+    const trimmed = invoice?.trim();
+    return trimmed ? [trimmed] : [];
+  }))];
+  for (let index = 0; index < unique.length; index += 80) {
+    const chunk = unique.slice(index, index + 80);
+    const rows = await all<{ invoice_number: string; work_order_number: string | null }>(
+      `select invoice_number, work_order_number from cards where invoice_number in (${chunk.map(() => "?").join(", ")})`,
+      chunk,
+    );
+    for (const row of rows) {
+      const invoice = row.invoice_number.trim();
+      const orders = map.get(invoice) ?? [];
+      orders.push(row.work_order_number);
+      map.set(invoice, orders);
+    }
+  }
+  return map;
 }
 
 export async function getAttachment(id: string) {

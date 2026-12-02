@@ -34,11 +34,11 @@ npm run dev
 
 Lists, labels, and custom fields are the live board export in `src/data/live-board.json`: 19 lists in shop order, 50 labels with their Trello colors, and 15 custom fields. The shop dropdowns now live inside Materials. DO (Quantity) is a number. The other fields use the board’s exact dropdown options.
 
-Each material has one status. The old Shop Status dropdown is part of that same list. Spelling variants that mean the same thing share one option (Order Placed and Ordered are both On Order; VERIFY, Check Stock, and STATUS ? are Pending; every B.O. spelling is Backorder). The app does not read Google Sheets. Statuses change when someone sets them in the UI or when the intake API receives them. A daily stock check (below) is how the mats-in-stock sheet and the fillet sheet update existing cards.
+Each material has one status. The old Shop Status dropdown is part of that same list. Spelling variants that mean the same thing share one option (On Order, on_order, and Ordered are all Order Placed; VERIFY, Check Stock, and STATUS ? are Pending; every B.O. spelling is Backorder). The app does not read Google Sheets. Statuses change when someone sets them in the UI or when the intake API receives them. A daily stock check (below) is how the mats-in-stock sheet and the fillet sheet update existing cards.
 
 On startup, a Shop Status that is already saved replaces the inventory status on that material, then the value is cleared so it is not stored twice. Glass and foam ordering statuses become In Stock. A discontinued mat that is not physically here becomes **Discontinued – not in stock, needs attention**. If Shop Status was blank, the inventory status is kept. When intake sends both `stockStatus` and `shopStatus`, `stockStatus` wins. `shopStatus` is used only when `stockStatus` is omitted.
 
-Frames start as **To Order** until someone marks that frame **In Stock**. Fillets and mats follow the sheets you post. Glass (`glazing`) and foam (`backing`, also accepted as `foam`) are shown on the card. A To Order or On Order status on glass or foam is stored as In Stock, and those lines never appear in To order. A discontinued mat never appears in To order. If it is not in stock it is flagged **Discontinued – not in stock, needs attention**.
+Frames start as **To Order** until someone marks that frame **In Stock**. Fillets and mats follow the sheets you post. Glass (`glazing`) and foam (`backing`, also accepted as `foam`) are shown on the card. A To Order or Order Placed status on glass or foam is stored as In Stock, and those lines never appear in To order. A discontinued mat never appears in To order. If it is not in stock it is flagged **Discontinued – not in stock, needs attention**.
 
 Six unused lists are removed on startup, and cards that are in those lists are deleted. Nothing else is deleted. The names David used, and the names stored on an older board, are:
 
@@ -117,13 +117,13 @@ Do not run `npm run db:seed:demo` against the production database.
 
 Every call needs `Authorization: Bearer $INTAKE_API_KEY` or `X-API-Key`. Automated changes are logged as **Masten Orders bot**.
 
-New cards land in **New Work Orders** unless `list` is set. Sending the same work order and piece again updates that card and does not move it, unless `forceList` is true. A multi-piece order is several cards that share a W.O. number (`pieceIndex` / `pieceCount`, or a `pieces` array). The lookup key is W.O. number plus piece.
+New cards land in **New Work Orders** unless `list` is set. Sending the same work order again updates that card and does not move it, unless `forceList` is true. The card's `(N/M)` and the Piece / of fields under Invoice # are the work order's place on that invoice: work order N of M distinct work orders, in ascending W.O. number. A new work order on an invoice renumbers every card on that invoice, including the titles. Sending a different `pieceIndex` for a work order that already has exactly one card updates that card instead of adding another. A `pieces` array can still make several cards for one W.O. Those cards keep their own piece indexes for lookup, and the title shows the invoice place.
 
-Stock statuses are the single list in `STOCK_STATUSES` (`src/data/board-schema.ts`): In Stock, To Order, Pending, On Order, Here, Discontinued – not in stock, needs attention, plus the shop steps (On Order Sheet, On Spreadsheet, Order After Stretch, Mill Moulding, Backorder, Here & Joined, Here (Customer), Here (Metal Frame), Here Needs Join, Here Cut & Join, In-Stock Chop & Join, Readymade, Customer, Shared, Cut & Join, Joined, Stretched, Done, Reserved, DISC Here & Needs Joined, DISC In-Stock Cut & Join). Old labels still parse: `to_order`, `on_order`, `pending`, `Order Placed`, `VERIFY`, `B.O. / O.S.`, and the other spellings in `STATUS_ALIASES`. A material can also send `shopStatus` instead of `stockStatus`. A fillet is a material row of kind `fillet`. Payloads may still send fillets separately as `fillets` (a code, or a list of codes or `{ itemCode, stockStatus }` objects, on the order or on a piece). Those become Fillet rows. A `Fillet(s)` custom field is folded in the same way. `POST /api/intake/stock-check` still matches `filletsInStock` against those rows. If a frame status is omitted, it becomes To Order. If glass or foam status is omitted, it becomes In Stock. Mats and fillets stay Pending until a status or a stock check sets them.
+Stock statuses are the single list in `STOCK_STATUSES` (`src/data/board-schema.ts`): In Stock, To Order, Pending, Order Placed, Here, Discontinued – not in stock, needs attention, plus the shop steps (On Order Sheet, On Spreadsheet, Order After Stretch, Mill Moulding, Backorder, Here & Joined, Here (Customer), Here (Metal Frame), Here Needs Join, Here Cut & Join, In-Stock Chop & Join, Readymade, Customer, Shared, Cut & Join, Joined, Stretched, Done, Reserved, DISC Here & Needs Joined, DISC In-Stock Cut & Join). Old labels still parse: `to_order`, `on_order`, `pending`, `Order Placed`, `VERIFY`, `B.O. / O.S.`, and the other spellings in `STATUS_ALIASES`. A material can also send `shopStatus` instead of `stockStatus`. A fillet is a material row of kind `fillet`. Payloads may still send fillets separately as `fillets` (a code, or a list of codes or `{ itemCode, stockStatus }` objects, on the order or on a piece). Those become Fillet rows. A `Fillet(s)` custom field is folded in the same way. `POST /api/intake/stock-check` still matches `filletsInStock` against those rows. If a frame status is omitted, it becomes To Order. If glass or foam status is omitted, it becomes In Stock. Mats and fillets stay Pending until a status or a stock check sets them.
 
 `email` is stored on its own and shown as a mailto link. A phone number in `additionalContact` that matches the customer phone is dropped. `dimensions` fills the dimensions field (the same value as `size`). If both are omitted, the first size in the art description is used, such as `16x20`.
 
-Sending the same `invoiceNumber` on different work orders creates one card per work order (and per piece, when a work order has several pieces) and links them under Connected Orders. The response includes `linkedOrders`. Those links are loaded from the shared invoice number, so a later work order on that invoice shows up on the cards that were already there.
+Sending the same `invoiceNumber` on different work orders creates one card per work order (and per piece, when a work order has several pieces) and links them under Connected Orders. The response includes `linkedOrders`. Those links are loaded from the shared invoice number, so a later work order on that invoice shows up on the cards that were already there. Each card's `(N/M)` is rewritten to that work order's place among the invoice's work orders.
 
 ### Upsert an order
 
@@ -183,7 +183,7 @@ curl -s -X POST "https://masten-production-board.vercel.app/api/intake/orders/26
 
 ### Correct stock on one work order
 
-`PATCH /api/intake/orders/:workOrder/materials` sets statuses on an existing card. Omit `itemCode` when that card has only one line of the kind. Codes match with or without hyphens and with or without a trailing D. A discontinued mat sent as To Order or On Order is stored as **Discontinued – not in stock, needs attention** instead.
+`PATCH /api/intake/orders/:workOrder/materials` sets statuses on an existing card. Omit `itemCode` when that card has only one line of the kind. Codes match with or without hyphens and with or without a trailing D. A discontinued mat sent as To Order or Order Placed is stored as **Discontinued – not in stock, needs attention** instead. `On Order` and `on_order` still parse as Order Placed.
 
 ```bash
 curl -s -X PATCH http://127.0.0.1:4471/api/intake/orders/26523/materials \
@@ -199,14 +199,14 @@ curl -s http://127.0.0.1:4471/api/intake/orders/26523 \
   -H "Authorization: Bearer dev-masten-intake-key"
 ```
 
-Work order **26523** (David Ferrer, invoice 20243, card `7a12d370-3289-4e12-9767-8ed14d83e06b`) can show a mat as On Order while that mat is on the MATS IN STOCK sheet. The board never reads that sheet itself. The On Order value is whatever was stored when the card was created or last edited (`ordered`). To correct 26523, PATCH the mat to `in_stock` as above, or include its code in the daily stock check below. Either one sets it to In Stock. If the GET shows more than one mat line, add `itemCode` from that response so only the mat that is on the sheet changes.
+Work order **26523** (David Ferrer, invoice 20243, card `7a12d370-3289-4e12-9767-8ed14d83e06b`) can show a mat as Order Placed while that mat is on the MATS IN STOCK sheet. The board never reads that sheet itself. The Order Placed value is whatever was stored when the card was created or last edited (`ordered`). To correct 26523, PATCH the mat to `in_stock` as above, or include its code in the daily stock check below. Either one sets it to In Stock. If the GET shows more than one mat line, add `itemCode` from that response so only the mat that is on the sheet changes.
 
 ### Daily stock check
 
 `POST /api/intake/stock-check` is the re-check to run when an order arrives and once a day after you read the sheets. Send the codes that are in stock. Omit a sheet to leave that material alone. An empty array means the sheet lists nothing.
 
-- A mat or fillet whose code is in the sheet becomes **In Stock**, including a line that was On Order.
-- A mat or fillet that is not in the sheet becomes **To Order**, except lines already **On Order** or **Here**.
+- A mat or fillet whose code is in the sheet becomes **In Stock**, including a line that was Order Placed.
+- A mat or fillet that is not in the sheet becomes **To Order**, except lines already **Order Placed** or **Here**.
 - Frames are not changed. A frame stays In Stock when someone marked it that way.
 - Glass and foam are not changed and never show up in To order.
 - A discontinued mat that is not in the sheet becomes **Discontinued – not in stock, needs attention**, never To Order.
@@ -297,7 +297,7 @@ SQLite. Development uses a local file. Production uses Cloudflare D1. A Turso li
 - `lists` — the shop columns, in `position` order. `kind` is `production`, `done`, or `utility`. To order only looks at open production cards, and it skips glass, foam, and discontinued mats.
 - `labels` — name and color.
 - `custom_fields` and `custom_field_options` — the 15 dropdowns.
-- `cards` — one row per piece. Unique on (`work_order_number`, `piece_index`) when a work order is set. Holds customer, phone, email, invoice, dimensions (`size`), due date, start date, working notes, and the description sections. Connected Orders on the card are the other work orders that share the invoice number.
+- `cards` — one row per piece. Unique on (`work_order_number`, `piece_index`) when a work order is set. `piece_index` and `piece_count` are the work order's place on its invoice (N of M distinct work orders) when that work order has one card. Holds customer, phone, email, invoice, dimensions (`size`), due date, start date, working notes, and the description sections. Connected Orders on the card are the other work orders that share the invoice number.
 - `card_labels`, `card_assignees`, `card_field_values` — labels, people, and dropdown values.
 - `material_lines` — kind, item code, vendor, and stock status.
 - `discontinued_mats` — mat codes that can only come from stock on hand. Editable by admins and by the intake API.
@@ -314,7 +314,7 @@ A circle by the customer name moves that card to Completed. Clicking a card open
 
 Each tile shows the cover photo, the date the card was added, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Every signed-in person, staff included, can view, edit, and move every card. Only Users and Discontinued mats are admin-only.
 
-**To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark ordered sets that line to On Order and records who clicked and when. Undo order restores the status it had before that click. When every material on a card in **New Work Orders** is On Order, Backorder, In Stock, Here (or another in-shop status), or is glass or foam, the card moves to **Order(s) Placed** and a note says why. To Order, Pending, and Discontinued – not in stock, needs attention keep it from moving. If that auto-move is undone by one of those statuses, the card returns to New Work Orders. Cards already past Order(s) Placed are left where they are. The same check runs after an intake material update or a stock check.
+**To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark ordered sets that line to Order Placed and records who clicked and when. Undo order restores the status it had before that click. When every material on a card in **New Work Orders** is Order Placed, Backorder, In Stock, Here (or another in-shop status), or is glass or foam, the card moves to **Order(s) Placed** and a note says why. To Order, Pending, and Discontinued – not in stock, needs attention keep it from moving. If that auto-move is undone by one of those statuses, the card returns to New Work Orders. Cards already past Order(s) Placed are left where they are. The same check runs after an intake material update or a stock check.
 
 ## Accounts
 

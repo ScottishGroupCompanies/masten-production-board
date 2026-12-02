@@ -66,7 +66,7 @@ export function descriptionSaysDiscontinued(description: string | undefined): bo
 
 const ORDERING_BUCKETS = new Set(["to_order", "on_order"]);
 
-/** Discontinued mats can only come from stock already on hand. They never become To Order or On Order. */
+/** Discontinued mats can only come from stock already on hand. They never become To Order or Order Placed. */
 export function coerceStatus(kind: string, itemCode: string, status: StockStatus, stems: Set<string>): StockStatus {
   const bucket = statusBucket(status);
   if (PACK_KINDS.has(kind as MaterialKind) && bucket && ORDERING_BUCKETS.has(bucket)) return "in_stock";
@@ -81,10 +81,10 @@ export function coerceStatus(kind: string, itemCode: string, status: StockStatus
  * Next status for one mat or fillet during a sheet re-check.
  * Returns null when the line should stay as it is.
  *
- * A code on the sheet becomes In Stock, including a line that was On Order.
+ * A code on the sheet becomes In Stock, including a line that was Order Placed.
  * A more specific in-shop status (Here, Here & Joined, and the rest) is left as it is.
  * A code missing from the sheet becomes To Order when the line is only In Stock or Pending.
- * On Order, Here, and the shop's own steps stay put. Discontinued mats that are not
+ * Order Placed, Here, and the shop's own steps stay put. Discontinued mats that are not
  * physically here become Discontinued – not in stock, needs attention.
  */
 export function statusFromSheet(args: {
