@@ -109,23 +109,52 @@ export function statusFromSheet(args: {
   return null;
 }
 
-const DIMENSIONS = /(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i;
+/** A whole number, a fraction, or a mixed number such as 21 3/8. The fraction alternative comes first so "21 3/8" is not read as "8". */
+const SIDE = String.raw`(?:(\d+)\s+(\d+)\s*/\s*(\d+)|(\d+)\s*/\s*(\d+)|(\d+(?:\.\d+)?))`;
+const SIZE = new RegExp(`${SIDE}\\s*[x×]\\s*${SIDE}`, "i");
+
+function readSide(match: RegExpMatchArray, offset: number): { value: number; text: string } | null {
+  const whole = match[offset];
+  const mixedNumer = match[offset + 1];
+  const mixedDenom = match[offset + 2];
+  const fracNumer = match[offset + 3];
+  const fracDenom = match[offset + 4];
+  const plain = match[offset + 5];
+  if (whole && mixedNumer && mixedDenom) {
+    const denominator = Number(mixedDenom);
+    if (!denominator) return null;
+    return {
+      value: Number(whole) + Number(mixedNumer) / denominator,
+      text: `${Number(whole)} ${Number(mixedNumer)}/${denominator}`,
+    };
+  }
+  if (fracNumer && fracDenom) {
+    const denominator = Number(fracDenom);
+    if (!denominator) return null;
+    return { value: Number(fracNumer) / denominator, text: `${Number(fracNumer)}/${denominator}` };
+  }
+  if (!plain) return null;
+  const value = Number(plain);
+  if (!Number.isFinite(value)) return null;
+  return { value, text: Number.isInteger(value) ? String(value) : plain };
+}
 
 export function parseDimensions(size: string): { width: number; height: number } | null {
-  const match = size.match(DIMENSIONS);
+  const match = size.match(SIZE);
   if (!match) return null;
-  const width = Number(match[1]);
-  const height = Number(match[2]);
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
-  return { width, height };
+  const width = readSide(match, 1);
+  const height = readSide(match, 7);
+  if (!width || !height || width.value <= 0 || height.value <= 0) return null;
+  return { width: width.value, height: height.value };
 }
 
 export function compactSize(size: string): string {
-  const parsed = parseDimensions(size);
-  if (!parsed) return size.trim();
-  const width = Number.isInteger(parsed.width) ? String(parsed.width) : String(parsed.width);
-  const height = Number.isInteger(parsed.height) ? String(parsed.height) : String(parsed.height);
-  return `${width}x${height}`;
+  const match = size.match(SIZE);
+  if (!match) return size.trim();
+  const width = readSide(match, 1);
+  const height = readSide(match, 7);
+  if (!width || !height) return size.trim();
+  return `${width.text}x${height.text}`;
 }
 
 /** Fill the dimensions field from an explicit size, a `dimensions` value, or the first size in the art description. */
@@ -136,9 +165,9 @@ export function resolveDimensions(input: {
 }): string {
   const explicit = (input.dimensions ?? input.size ?? "").trim();
   if (explicit) return compactSize(explicit);
-  const described = input.artDescription?.match(DIMENSIONS);
+  const described = input.artDescription?.match(SIZE);
   if (!described) return "";
-  return compactSize(`${described[1]}x${described[2]}`);
+  return compactSize(described[0]);
 }
 
 function fits(pieceWidth: number, pieceHeight: number, stockWidth: number, stockHeight: number): boolean {

@@ -4,11 +4,11 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { changeMaterialStatus } from "@/app/actions";
+import { changeMaterialStatus, toggleOrdered } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { statusBucket } from "@/data/board-schema";
 import type { OrderLine } from "@/lib/board-types";
-import { formatShopDate } from "@/lib/format";
+import { formatShopDate, formatStamp } from "@/lib/format";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
@@ -100,20 +100,49 @@ function OrderRow({ line, orderedView }: { line: OrderLine; orderedView: boolean
         {line.overdue ? " overdue" : ""}
       </td>
       <td className="px-4 py-3 text-right">
-        <Button
-          size="sm"
-          disabled={pending}
-          onClick={() => {
-            startTransition(async () => {
-              const result = await changeMaterialStatus(line.materialId, orderedView ? "here" : "ordered", line.cardId);
-              if (!result.ok) toast.error(result.error);
-              else toast.success(orderedView ? "Marked here" : "Marked ordered");
-              router.refresh();
-            });
-          }}
-        >
-          {orderedView ? "Mark here" : "Mark ordered"}
-        </Button>
+        {line.stockStatus === "ordered" ? (
+          <div className="space-y-1">
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-pressed
+              disabled={pending}
+              onClick={() => {
+                startTransition(async () => {
+                  const result = await toggleOrdered(line.materialId, line.cardId);
+                  if (!result.ok) toast.error(result.error);
+                  else toast.success("Order mark cleared");
+                  router.refresh();
+                });
+              }}
+            >
+              Undo order
+            </Button>
+            {line.orderedBy ? (
+              <p className="text-xs text-zinc-600">
+                {line.orderedBy}
+                {line.orderedAt ? ` · ${formatStamp(line.orderedAt)}` : ""}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <Button
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              startTransition(async () => {
+                const result = orderedView
+                  ? await changeMaterialStatus(line.materialId, "here", line.cardId)
+                  : await toggleOrdered(line.materialId, line.cardId);
+                if (!result.ok) toast.error(result.error);
+                else toast.success(orderedView ? "Marked here" : "Marked on order");
+                router.refresh();
+              });
+            }}
+          >
+            {orderedView ? "Mark here" : "Mark ordered"}
+          </Button>
+        )}
       </td>
     </tr>
   );

@@ -88,6 +88,8 @@ export type OrderLine = {
   overdue: boolean;
   listName: string;
   title: string;
+  orderedBy: string | null;
+  orderedAt: string | null;
 };
 
 export type Actor = { name: string; userId: string | null };

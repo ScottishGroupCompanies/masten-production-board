@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseStatus } from "@/data/board-schema";
+import { foldFilletInputs } from "./fillets";
+import { ORDER_PLACED, placementDecision } from "./order-placement";
 import { canEditBoard, isDiscontinuedPath } from "./access";
 import { isRedoAlias, isRemovedList, listKey } from "./board-lists";
 import { tidyContact } from "./contact";
@@ -11,6 +13,7 @@ import {
   discontinuedStems,
   matchesDiscontinued,
   matOrderSizeLabel,
+  parseDimensions,
   resolveDimensions,
   statusFromSheet,
 } from "./stock";
@@ -73,6 +76,34 @@ describe("merged material status", () => {
       statusFromSheet({ kind: "top_mat", itemCode: "C9893", current: "here_joined", inStock: discontinuedStems([]), stems: discontinuedStems(["C9893D"]) }),
       null,
     );
+  });
+});
+
+describe("fillets are material rows", () => {
+  test("maps a separate fillets payload onto Fillet rows and drops the custom field", () => {
+    const folded = foldFilletInputs(
+      [{ kind: "frame", itemCode: "LJ-1", stockStatus: "not_in_stock" }],
+      ["L-27", { code: "L151", vendor: "CDNV", stockStatus: "in_stock" }],
+      { "Fillet(s)": "Here", Art: "Here" },
+    );
+    assert.deepEqual(
+      folded.materials?.map((line) => line.kind + ":" + line.itemCode),
+      ["frame:LJ-1", "fillet:L-27", "fillet:L151"],
+    );
+    assert.equal(folded.materials?.find((line) => line.itemCode === "L-27")?.shopStatus, "Here");
+    assert.equal(folded.materials?.find((line) => line.itemCode === "L151")?.stockStatus, "in_stock");
+    assert.equal(folded.customFields?.["Fillet(s)"], undefined);
+    assert.equal(folded.customFields?.Art, "Here");
+  });
+
+  test("does not add a fillet code that is already a material", () => {
+    const folded = foldFilletInputs(
+      [{ kind: "fillets", itemCode: "L-27", stockStatus: "here" }],
+      ["L-27"],
+      undefined,
+    );
+    assert.equal(folded.materials?.length, 1);
+    assert.equal(folded.materials?.[0].kind, "fillet");
   });
 });
 
@@ -172,12 +203,82 @@ describe("dimensions and contact", () => {
     assert.equal(resolveDimensions({ size: "16x20", artDescription: "11x14" }), "16x20");
   });
 
+  test("keeps mixed fractions instead of reading the slash as the size", () => {
+    assert.equal(resolveDimensions({ size: "21 3/8 x 25 3/8" }), "21 3/8x25 3/8");
+    assert.equal(resolveDimensions({ dimensions: "21 3/8 × 25 3/8" }), "21 3/8x25 3/8");
+    assert.equal(resolveDimensions({ artDescription: "Piece is 21 3/8 x 25 3/8 overall." }), "21 3/8x25 3/8");
+    const parsed = parseDimensions("21 3/8 x 25 3/8");
+    assert.ok(parsed);
+    assert.ok(Math.abs(parsed.width - 21.375) < 0.0001);
+    assert.ok(Math.abs(parsed.height - 25.375) < 0.0001);
+    assert.equal(matOrderSizeLabel("21 3/8 x 25 3/8"), "32x40");
+    assert.equal(resolveDimensions({ size: "3/8 x 1/2" }), "3/8x1/2");
+  });
+
   test("keeps the email and drops only the duplicate customer phone", () => {
     const tidied = tidyContact("303-555-0199, maya@studio.test, spouse 720-555-0100", "303-555-0199", "");
     assert.equal(tidied.email, "maya@studio.test");
     assert.match(tidied.additional, /720-555-0100/);
     assert.doesNotMatch(tidied.additional, /303-555-0199/);
     assert.doesNotMatch(tidied.additional, /maya@studio.test/);
+  });
+});
+
+describe("order placed move", () => {
+  test("moves a New Work Orders card only when every material is accounted for", () => {
+    const lines = [
+      { kind: "frame", stockStatus: "ordered" },
+      { kind: "top_mat", stockStatus: "in_stock" },
+      { kind: "fillet", stockStatus: "here_joined" },
+      { kind: "glazing", stockStatus: "needs_human_check" },
+      { kind: "backing", stockStatus: "not_in_stock" },
+    ];
+    assert.equal(placementDecision({ listName: "New Work Orders", autoOrderPlaced: false, lines }), "place");
+    assert.equal(ORDER_PLACED, "Order(s) Placed");
+    assert.equal(
+      placementDecision({
+        listName: "New Work Orders",
+        autoOrderPlaced: false,
+        lines: [...lines, { kind: "top_mat", stockStatus: "not_in_stock" }],
+      }),
+      "stay",
+    );
+    assert.equal(
+      placementDecision({
+        listName: "New Work Orders",
+        autoOrderPlaced: false,
+        lines: [...lines, { kind: "frame", stockStatus: "needs_human_check" }],
+      }),
+      "stay",
+    );
+    assert.equal(
+      placementDecision({
+        listName: "New Work Orders",
+        autoOrderPlaced: false,
+        lines: [...lines, { kind: "top_mat", stockStatus: "discontinued_attention" }],
+      }),
+      "stay",
+    );
+    assert.equal(
+      placementDecision({ listName: "Chop and Join", autoOrderPlaced: false, lines }),
+      "stay",
+    );
+  });
+
+  test("sends an auto-moved card back only from Order(s) Placed", () => {
+    const blocked = [{ kind: "frame", stockStatus: "not_in_stock" }];
+    assert.equal(
+      placementDecision({ listName: "Order(s) Placed", autoOrderPlaced: true, lines: blocked }),
+      "return",
+    );
+    assert.equal(
+      placementDecision({ listName: "Order(s) Placed", autoOrderPlaced: false, lines: blocked }),
+      "stay",
+    );
+    assert.equal(
+      placementDecision({ listName: "Matting", autoOrderPlaced: true, lines: blocked }),
+      "stay",
+    );
   });
 });
 

@@ -5,6 +5,7 @@ import { listDiscontinued, reapplyDiscontinuedFlags, removeDiscontinued, replace
 import { D1_MAX_BOUND_PARAMETERS } from "./d1";
 import { all, transaction } from "./db";
 import { getCard, piecesForWorkOrder } from "./queries";
+import { foldFilletInputs, isFilletKind, type LooseFillet } from "./fillets";
 import { applyStockCheck } from "./stock-sync";
 import { removeUpload } from "./storage";
 import { addNote, attachFile, createWorkCard, moveCard, setMaterialLines, updateWorkCard } from "./writes";
@@ -19,6 +20,22 @@ const materialSchema = z.object({
   shopStatus: z.string().optional(),
   description: z.string().optional(),
 });
+
+const filletPayload = z.union([
+  z.string(),
+  z.array(z.union([
+    z.string(),
+    z.object({
+      kind: z.string().optional(),
+      itemCode: z.string().optional(),
+      code: z.string().optional(),
+      vendor: z.string().optional(),
+      stockStatus: z.string().optional(),
+      shopStatus: z.string().optional(),
+      description: z.string().optional(),
+    }),
+  ])),
+]);
 
 const pieceSchema = z.object({
   pieceIndex: z.number().int().positive().optional(),
@@ -38,6 +55,7 @@ const pieceSchema = z.object({
   assignees: z.array(z.string()).optional(),
   customFields: z.record(z.string(), z.string()).optional(),
   materials: z.array(materialSchema).optional(),
+  fillets: filletPayload.optional(),
 });
 
 const orderSchema = z.object({
@@ -65,6 +83,7 @@ const orderSchema = z.object({
   assignees: z.array(z.string()).optional(),
   customFields: z.record(z.string(), z.string()).optional(),
   materials: z.array(materialSchema).optional(),
+  fillets: filletPayload.optional(),
   pieces: z.array(pieceSchema).optional(),
 });
 
@@ -92,6 +111,7 @@ function piecesOf(body: OrderBody) {
           assignees: body.assignees,
           customFields: body.customFields,
           materials: body.materials,
+          fillets: body.fillets,
         },
       ];
   return source.map((piece, index) => ({
@@ -112,10 +132,12 @@ function piecesOf(body: OrderBody) {
     assignees: piece.assignees ?? body.assignees,
     customFields: piece.customFields ?? body.customFields,
     materials: piece.materials ?? body.materials,
+    fillets: piece.fillets === undefined ? body.fillets : piece.fillets,
   }));
 }
 
 function toInput(body: OrderBody, piece: ReturnType<typeof piecesOf>[number], existing: boolean): CardInput {
+  const folded = foldFilletInputs(piece.materials, piece.fillets as LooseFillet | LooseFillet[] | undefined, piece.customFields);
   return {
     customerName: body.customerName,
     phone: body.phone,
@@ -137,9 +159,9 @@ function toInput(body: OrderBody, piece: ReturnType<typeof piecesOf>[number], ex
     customerRecordId: piece.customerRecordId,
     labelNames: piece.labels,
     assigneeEmails: piece.assignees,
-    customFields: piece.customFields,
-    materials: piece.materials,
-    replaceMaterials: Boolean(piece.materials),
+    customFields: folded.customFields,
+    materials: folded.materials,
+    replaceMaterials: Boolean(piece.materials || piece.fillets),
     listName: body.list,
     forceList: existing ? Boolean(body.forceList) : true,
     ensureDefaults: true,
@@ -158,7 +180,22 @@ export async function upsertOrder(body: unknown) {
   for (const piece of pieces) {
     const match = existing.find((row) => row.piece_index === piece.pieceIndex);
     if (match) {
-      const updated = await updateWorkCard(match.id, toInput(data, piece, true), actor);
+      let input = toInput(data, piece, true);
+      if (!piece.materials && input.materials) {
+        const rows = await all<{ kind: string; item_code: string; vendor: string; stock_status: string }>(
+          "select kind, item_code, vendor, stock_status from material_lines where card_id = ?",
+          [match.id],
+        );
+        const kept = rows
+          .filter((row) => !isFilletKind(row.kind))
+          .map((row) => ({ kind: row.kind, itemCode: row.item_code, vendor: row.vendor, stockStatus: row.stock_status }));
+        input = {
+          ...input,
+          materials: [...kept, ...input.materials.filter((line) => isFilletKind(line.kind))],
+          replaceMaterials: true,
+        };
+      }
+      const updated = await updateWorkCard(match.id, input, actor);
       const card = await getCard(match.id);
       results.push({ action: "updated" as const, id: match.id, pieceIndex: piece.pieceIndex, list: updated.listName, title: card?.title ?? "" });
     } else {

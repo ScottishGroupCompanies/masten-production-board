@@ -26,6 +26,8 @@ export const LISTS: { name: string; kind: ListKind }[] = liveBoard.lists.map((na
 }));
 
 export const NEW_WORK_ORDERS = "New Work Orders";
+/** Shop column for jobs whose materials are all on order or in house. */
+export const ORDER_PLACED = "Order(s) Placed";
 
 export const MATERIAL_KINDS = [
   { id: "frame", label: "Frame / moulding", checkByDefault: true },
@@ -135,7 +137,7 @@ export const TILE_MATERIALS: { kind: MaterialKind; label: string }[] = [
   { kind: "top_mat", label: "Top mat" },
   { kind: "second_mat", label: "2nd mat" },
   { kind: "glazing", label: "Glass" },
-  { kind: "fillet", label: "Fillets" },
+  { kind: "fillet", label: "Fillet" },
 ];
 
 /** Custom field name → material kind. Art and DO (Quantity) stay in the Materials section too. */
