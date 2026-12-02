@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { parseStatus } from "@/data/board-schema";
+import { parseStatus, statusLabel, statusShort } from "@/data/board-schema";
 import { foldFilletInputs } from "./fillets";
 import { ORDER_PLACED, placementDecision } from "./order-placement";
 import { canEditBoard, isDiscontinuedPath } from "./access";
@@ -47,6 +47,8 @@ describe("retired lists", () => {
 describe("merged material status", () => {
   test("collapses shop-status spellings that mean the same thing", () => {
     assert.equal(parseStatus("Order Placed"), "ordered");
+    assert.equal(parseStatus("On Order"), "ordered");
+    assert.equal(parseStatus("on_order"), "ordered");
     assert.equal(parseStatus("Ordered"), "ordered");
     assert.equal(parseStatus("VERIFY"), "needs_human_check");
     assert.equal(parseStatus("Check Stock"), "needs_human_check");
@@ -59,6 +61,8 @@ describe("merged material status", () => {
     assert.equal(parseStatus("Typeset Done"), "done");
     assert.equal(parseStatus("Here or Shared DO NOT USE"), "shared");
     assert.equal(parseStatus("On Order Sheet"), "on_order_sheet");
+    assert.equal(statusLabel("ordered"), "Order Placed");
+    assert.equal(statusShort("ordered"), "Order Placed");
   });
 
   test("a sheet check does not wipe a more specific in-shop status", () => {

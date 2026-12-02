@@ -31,14 +31,14 @@ export function ToOrderView({ lines }: { lines: OrderLine[] }) {
               To order ({lines.filter((line) => statusBucket(line.stockStatus) === "to_order").length})
             </Button>
             <Button variant={showOrdered ? "default" : "outline"} onClick={() => setShowOrdered(true)}>
-              On order ({lines.filter((line) => statusBucket(line.stockStatus) === "on_order").length})
+              Order Placed ({lines.filter((line) => statusBucket(line.stockStatus) === "on_order").length})
             </Button>
           </div>
         </div>
         {groups.length === 0 ? (
           <p className="mt-10 rounded-xl border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
             {showOrdered
-              ? "Nothing is marked Ordered on an open job."
+              ? "Nothing is marked Order Placed on an open job."
               : "Nothing to order. Open jobs are in stock, here, or already on a vendor order. Glass, foam, and discontinued mats stay off this list."}
           </p>
         ) : (
@@ -135,7 +135,7 @@ function OrderRow({ line, orderedView }: { line: OrderLine; orderedView: boolean
                   ? await changeMaterialStatus(line.materialId, "here", line.cardId)
                   : await toggleOrdered(line.materialId, line.cardId);
                 if (!result.ok) toast.error(result.error);
-                else toast.success(orderedView ? "Marked here" : "Marked on order");
+                else toast.success(orderedView ? "Marked here" : "Marked Order Placed");
                 router.refresh();
               });
             }}

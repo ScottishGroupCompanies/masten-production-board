@@ -449,7 +449,7 @@ export async function setMaterialStatus(materialId: string, status: string, acto
   });
 }
 
-/** Mark a To Order line On Order, or restore the status it had before that click. */
+/** Mark a To Order line Order Placed, or restore the status it had before that click. */
 export async function toggleMaterialOrdered(materialId: string, actor: Actor) {
   const stems = await discontinuedStemSet();
   await transaction(async (tx) => {
@@ -475,7 +475,7 @@ export async function toggleMaterialOrdered(materialId: string, actor: Actor) {
         current.card_id,
         actor,
         "material_status",
-        `${actor.name} cleared On Order on ${current.item_code} (${kindLabel(current.kind)}) and restored ${statusLabel(next)}.`,
+        `${actor.name} cleared Order Placed on ${current.item_code} (${kindLabel(current.kind)}) and restored ${statusLabel(next)}.`,
       );
     } else {
       const next = coerceStatus(current.kind, current.item_code, "ordered", stems);

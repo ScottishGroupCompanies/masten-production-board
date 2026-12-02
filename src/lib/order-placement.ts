@@ -6,7 +6,7 @@ export { NEW_WORK_ORDERS, ORDER_PLACED };
 export type PlacementLine = { kind: string; stockStatus: string };
 
 /**
- * Glass and foam are never ordered per job. Everything else must be On Order,
+ * Glass and foam are never ordered per job. Everything else must be Order Placed,
  * Backorder, In Stock, Here, or another in-shop status.
  * To Order, Pending, and "Discontinued – not in stock, needs attention" block the move.
  */
@@ -31,7 +31,7 @@ export function placementDecision(args: {
 
 export function placementNote(decision: "place" | "return"): string {
   if (decision === "place") {
-    return `Every material is on order, in stock, here, or is glass or foam (bought in packs, not per job). Moved from ${NEW_WORK_ORDERS} to ${ORDER_PLACED}.`;
+    return `Every material is Order Placed, in stock, here, or is glass or foam (bought in packs, not per job). Moved from ${NEW_WORK_ORDERS} to ${ORDER_PLACED}.`;
   }
   return `A material is To Order, Pending, or discontinued and not in stock. Moved back from ${ORDER_PLACED} to ${NEW_WORK_ORDERS}.`;
 }
