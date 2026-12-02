@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { CUSTOM_FIELDS, NEW_WORK_ORDERS, kindLabel, parseKind, parseStatus, statusLabel, type MaterialKind, type StockStatus } from "@/data/board-schema";
+import { CUSTOM_FIELDS, kindLabel, parseKind, parseStatus, statusLabel, type MaterialKind, type StockStatus } from "@/data/board-schema";
 import type { Actor, CardInput } from "./board-types";
 import { CardError } from "./board-types";
 import { tidyContact } from "./contact";
@@ -7,6 +7,8 @@ import { discontinuedStemSet } from "./discontinued";
 import { get, run, transaction, type Tx } from "./db";
 import { isOrderPdf, pdfFilename } from "./pdf";
 import { removeUpload, safeFilename, saveUpload } from "./storage";
+import { formatStamp } from "./format";
+import { ORDER_PLACED, NEW_WORK_ORDERS, placementDecision, placementNote } from "./order-placement";
 import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, resolveDimensions } from "./stock";
 
 async function activity(tx: Tx, cardId: string, actor: Actor, kind: string, summary: string) {
@@ -362,6 +364,66 @@ export async function setArchived(id: string, archived: boolean, actor: Actor) {
   });
 }
 
+export async function writeLineStatus(tx: Tx, materialId: string, next: StockStatus, actor: Actor, summary: string) {
+  const now = new Date().toISOString();
+  const line = await tx.all<{ card_id: string; stock_status: string }>(
+    "select card_id, stock_status from material_lines where id = ?",
+    [materialId],
+  );
+  if (!line[0] || line[0].stock_status === next) return line[0]?.card_id;
+  await tx.run(
+    `update material_lines set
+       prior_status = case when ? = 'ordered' and stock_status != 'ordered' then stock_status else null end,
+       ordered_by = case when ? = 'ordered' then ? else null end,
+       ordered_at = case when ? = 'ordered' then ? else null end,
+       stock_status = ?
+     where id = ?`,
+    [next, next, actor.name, next, now, next, materialId],
+  );
+  await activity(tx, line[0].card_id, actor, "material_status", summary);
+  return line[0].card_id;
+}
+
+export async function reconcileOrderPlacement(tx: Tx, cardId: string, actor: Actor) {
+  const card = await tx.all<{ list_name: string; auto_order_placed: number }>(
+    `select lists.name as list_name, cards.auto_order_placed
+     from cards join lists on lists.id = cards.list_id where cards.id = ?`,
+    [cardId],
+  );
+  if (!card[0]) return;
+  const lines = await tx.all<{ kind: string; stock_status: string }>(
+    "select kind, stock_status from material_lines where card_id = ?",
+    [cardId],
+  );
+  const decision = placementDecision({
+    listName: card[0].list_name,
+    autoOrderPlaced: Number(card[0].auto_order_placed) === 1,
+    lines: lines.map((line) => ({ kind: line.kind, stockStatus: line.stock_status })),
+  });
+  if (decision === "stay") return;
+  const targetName = decision === "place" ? ORDER_PLACED : NEW_WORK_ORDERS;
+  const target = await tx.all<{ id: string }>("select id from lists where name = ?", [targetName]);
+  if (!target[0]) return;
+  const position = await tx.all<{ position: number }>(
+    "select coalesce(max(position), -1000) as position from cards where list_id = ?",
+    [target[0].id],
+  );
+  const now = new Date().toISOString();
+  await tx.run("update cards set list_id = ?, position = ?, auto_order_placed = ?, updated_at = ? where id = ?", [
+    target[0].id,
+    Number(position[0]?.position ?? 0) + 1000,
+    decision === "place" ? 1 : 0,
+    now,
+    cardId,
+  ]);
+  const note = placementNote(decision);
+  await activity(tx, cardId, actor, "moved", `${actor.name} moved this from ${card[0].list_name} to ${targetName}. ${note}`);
+  await tx.run(
+    "insert into notes (id, card_id, author_name, author_user_id, body, created_at) values (?, ?, ?, ?, ?, ?)",
+    [randomUUID(), cardId, actor.name, actor.userId, note, now],
+  );
+}
+
 export async function setMaterialStatus(materialId: string, status: string, actor: Actor) {
   const parsed = parseStatus(status);
   if (!parsed) throw new CardError("Unknown stock status.");
@@ -374,9 +436,60 @@ export async function setMaterialStatus(materialId: string, status: string, acto
     if (!line[0]) throw new CardError("Material line not found.", 404);
     const next = coerceStatus(line[0].kind, line[0].item_code, parsed, stems);
     if (line[0].stock_status === next) return;
-    await tx.run("update material_lines set stock_status = ? where id = ?", [next, materialId]);
+    const when = next === "ordered" ? ` at ${formatStamp(new Date().toISOString())}` : "";
+    await writeLineStatus(
+      tx,
+      materialId,
+      next,
+      actor,
+      `${actor.name} set ${line[0].item_code} (${kindLabel(line[0].kind)}${line[0].vendor ? `, ${line[0].vendor}` : ""}) to ${statusLabel(next)}${when}.`,
+    );
     await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), line[0].card_id]);
-    await activity(tx, line[0].card_id, actor, "material_status", `${actor.name} set ${line[0].item_code} (${kindLabel(line[0].kind)}${line[0].vendor ? `, ${line[0].vendor}` : ""}) to ${statusLabel(next)}.`);
+    await reconcileOrderPlacement(tx, line[0].card_id, actor);
+  });
+}
+
+/** Mark a To Order line On Order, or restore the status it had before that click. */
+export async function toggleMaterialOrdered(materialId: string, actor: Actor) {
+  const stems = await discontinuedStemSet();
+  await transaction(async (tx) => {
+    const line = await tx.all<{
+      card_id: string;
+      item_code: string;
+      kind: string;
+      vendor: string;
+      stock_status: string;
+      prior_status: string | null;
+    }>("select card_id, item_code, kind, vendor, stock_status, prior_status from material_lines where id = ?", [materialId]);
+    if (!line[0]) throw new CardError("Material line not found.", 404);
+    const current = line[0];
+    if (current.stock_status === "ordered") {
+      const restore = parseStatus(current.prior_status ?? "") ?? "not_in_stock";
+      const next = coerceStatus(current.kind, current.item_code, restore, stems);
+      await tx.run(
+        "update material_lines set stock_status = ?, prior_status = null, ordered_by = null, ordered_at = null where id = ?",
+        [next, materialId],
+      );
+      await activity(
+        tx,
+        current.card_id,
+        actor,
+        "material_status",
+        `${actor.name} cleared On Order on ${current.item_code} (${kindLabel(current.kind)}) and restored ${statusLabel(next)}.`,
+      );
+    } else {
+      const next = coerceStatus(current.kind, current.item_code, "ordered", stems);
+      const when = formatStamp(new Date().toISOString());
+      await writeLineStatus(
+        tx,
+        materialId,
+        next,
+        actor,
+        `${actor.name} marked ${current.item_code} (${kindLabel(current.kind)}${current.vendor ? `, ${current.vendor}` : ""}) ${statusLabel(next)} at ${when}.`,
+      );
+    }
+    await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), current.card_id]);
+    await reconcileOrderPlacement(tx, current.card_id, actor);
   });
 }
 
@@ -440,16 +553,17 @@ export async function setMaterialLines(
       }
     }
     for (const line of pending) {
-      await tx.run("update material_lines set stock_status = ? where id = ?", [line.status, line.id]);
-      await activity(
+      const when = line.status === "ordered" ? ` at ${formatStamp(new Date().toISOString())}` : "";
+      await writeLineStatus(
         tx,
-        cardId,
+        line.id,
+        line.status as StockStatus,
         actor,
-        "material_status",
-        `${actor.name} set ${line.itemCode} (${kindLabel(line.kind)}${line.vendor ? `, ${line.vendor}` : ""}) to ${line.label}.`,
+        `${actor.name} set ${line.itemCode} (${kindLabel(line.kind)}${line.vendor ? `, ${line.vendor}` : ""}) to ${line.label}${when}.`,
       );
     }
     await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), cardId]);
+    if (pending.length) await reconcileOrderPlacement(tx, cardId, actor);
   });
 }
 

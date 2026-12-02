@@ -1,6 +1,6 @@
-import { randomUUID } from "crypto";
 import { z } from "zod";
 import { kindLabel, parseKind, statusLabel, type StockStatus } from "@/data/board-schema";
+import { reconcileOrderPlacement, writeLineStatus } from "./writes";
 import { CardError } from "./board-types";
 import { discontinuedStemSet, replaceDiscontinued } from "./discontinued";
 import { all, transaction } from "./db";
@@ -111,21 +111,20 @@ export async function applyStockCheck(body: unknown, actorName = BOT_NAME) {
   if (changes.length) {
     const now = new Date().toISOString();
     await transaction(async (tx) => {
+      const seen = new Set<string>();
       for (const change of changes) {
-        await tx.run("update material_lines set stock_status = ? where id = ?", [change.to, change.materialId]);
-        await tx.run("update cards set updated_at = ? where id = ?", [now, change.cardId]);
-        await tx.run(
-          "insert into activity (id, card_id, actor_name, actor_user_id, kind, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)",
-          [
-            randomUUID(),
-            change.cardId,
-            actorName,
-            null,
-            "material_status",
-            `${actorName} set ${change.itemCode} (${kindLabel(change.kind)}) to ${statusLabel(change.to)} from the inventory sheet.`,
-            now,
-          ],
+        await writeLineStatus(
+          tx,
+          change.materialId,
+          change.to,
+          { name: actorName, userId: null },
+          `${actorName} set ${change.itemCode} (${kindLabel(change.kind)}) to ${statusLabel(change.to)} from the inventory sheet.`,
         );
+        await tx.run("update cards set updated_at = ? where id = ?", [now, change.cardId]);
+        seen.add(change.cardId);
+      }
+      for (const cardId of seen) {
+        await reconcileOrderPlacement(tx, cardId, { name: actorName, userId: null });
       }
     });
   }

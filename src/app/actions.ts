@@ -91,6 +91,11 @@ export async function changeMaterialStatus(materialId: string, status: string, c
   return run(cardId, () => writes.setMaterialStatus(materialId, status, { name: user.name, userId: user.id }));
 }
 
+export async function toggleOrdered(materialId: string, cardId: string) {
+  const user = await requireUser();
+  return run(cardId, () => writes.toggleMaterialOrdered(materialId, { name: user.name, userId: user.id }));
+}
+
 export async function createMaterial(cardId: string, input: { kind: string; itemCode: string; vendor?: string; stockStatus?: string }) {
   const user = await requireUser();
   return run(cardId, () => writes.addMaterial(cardId, input, { name: user.name, userId: user.id }));

@@ -229,6 +229,7 @@ CREATE TABLE IF NOT EXISTS cards (
   connected_orders TEXT NOT NULL DEFAULT '',
   additional_contact TEXT NOT NULL DEFAULT '',
   working_notes TEXT NOT NULL DEFAULT '',
+  auto_order_placed INTEGER NOT NULL DEFAULT 0,
   customer_record_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -259,7 +260,10 @@ CREATE TABLE IF NOT EXISTS material_lines (
   kind TEXT NOT NULL,
   item_code TEXT NOT NULL,
   vendor TEXT NOT NULL DEFAULT '',
-  stock_status TEXT NOT NULL
+  stock_status TEXT NOT NULL,
+  prior_status TEXT,
+  ordered_by TEXT,
+  ordered_at TEXT
 );
 CREATE TABLE IF NOT EXISTS notes (
   id TEXT PRIMARY KEY,
@@ -342,6 +346,10 @@ export async function migrate(): Promise<void> {
   await execScript(DISCONTINUED);
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "working_notes", "working_notes TEXT NOT NULL DEFAULT ''");
+  await addColumnIfMissing("cards", "auto_order_placed", "auto_order_placed INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing("material_lines", "prior_status", "prior_status TEXT");
+  await addColumnIfMissing("material_lines", "ordered_by", "ordered_by TEXT");
+  await addColumnIfMissing("material_lines", "ordered_at", "ordered_at TEXT");
 }
 
 export function ensureReady(task: () => Promise<void>): Promise<void> {

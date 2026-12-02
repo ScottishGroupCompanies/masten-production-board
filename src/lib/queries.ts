@@ -309,6 +309,8 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
     item_code: string;
     vendor: string;
     stock_status: string;
+    ordered_by: string | null;
+    ordered_at: string | null;
     card_id: string;
     customer_name: string;
     work_order_number: string | null;
@@ -322,6 +324,7 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
     list_kind: string;
   }>(
     `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
+            material_lines.ordered_by, material_lines.ordered_at,
             cards.id as card_id, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
             cards.piece_count, cards.size, cards.phone, cards.due_date, lists.name as list_name, lists.kind as list_kind
      from material_lines
@@ -352,6 +355,8 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
       dueDate: row.due_date,
       overdue: isOverdue(row.due_date, row.list_kind, false, today),
       listName: row.list_name,
+      orderedBy: row.ordered_by,
+      orderedAt: row.ordered_at,
       title: cardTitle({
         customerName: row.customer_name,
         workOrderNumber: row.work_order_number,

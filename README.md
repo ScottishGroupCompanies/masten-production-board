@@ -314,7 +314,7 @@ A circle by the customer name moves that card to Completed. Clicking a card open
 
 Each tile shows the cover photo, the date the card was added, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Every signed-in person, staff included, can view, edit, and move every card. Only Users and Discontinued mats are admin-only.
 
-**To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark on order when it is placed, then Mark here when it arrives.
+**To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark ordered sets that line to On Order and records who clicked and when. Undo order restores the status it had before that click. When every material on a card in **New Work Orders** is On Order, Backorder, In Stock, Here (or another in-shop status), or is glass or foam, the card moves to **Order(s) Placed** and a note says why. To Order, Pending, and Discontinued – not in stock, needs attention keep it from moving. If that auto-move is undone by one of those statuses, the card returns to New Work Orders. Cards already past Order(s) Placed are left where they are. The same check runs after an intake material update or a stock check.
 
 ## Accounts
 

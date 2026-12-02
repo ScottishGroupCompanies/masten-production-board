@@ -26,6 +26,8 @@ export const LISTS: { name: string; kind: ListKind }[] = liveBoard.lists.map((na
 }));
 
 export const NEW_WORK_ORDERS = "New Work Orders";
+/** Shop column for jobs whose materials are all on order or in house. */
+export const ORDER_PLACED = "Order(s) Placed";
 
 export const MATERIAL_KINDS = [
   { id: "frame", label: "Frame / moulding", checkByDefault: true },
