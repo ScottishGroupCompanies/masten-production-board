@@ -12,7 +12,7 @@ import { formatShopDate, formatStamp } from "@/lib/format";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
-export function ToOrderView({ lines }: { lines: OrderLine[] }) {
+export function ToOrderView({ lines, canEdit }: { lines: OrderLine[]; canEdit: boolean }) {
   const [showOrdered, setShowOrdered] = useState(false);
   const visible = lines.filter((line) => statusBucket(line.stockStatus) === (showOrdered ? "on_order" : "to_order"));
   const groups = useMemo(() => groupLines(visible), [visible]);
@@ -24,6 +24,7 @@ export function ToOrderView({ lines }: { lines: OrderLine[] }) {
             <h1 className="text-3xl font-semibold leading-snug">To order</h1>
             <p className="mt-1 max-w-2xl text-base leading-relaxed text-muted-foreground">
               Lines that still need to be ordered, grouped by vendor. Frames are included until someone marks them in stock. Glass and foam are not, and discontinued mats are not.
+              {canEdit ? "" : " You can look, and you cannot mark anything ordered."}
             </p>
           </div>
           <div className="flex gap-2">
@@ -63,7 +64,7 @@ export function ToOrderView({ lines }: { lines: OrderLine[] }) {
                     </thead>
                     <tbody>
                       {group.lines.map((line) => (
-                        <OrderRow key={line.materialId} line={line} orderedView={showOrdered} />
+                        <OrderRow key={line.materialId} line={line} orderedView={showOrdered} canEdit={canEdit} />
                       ))}
                     </tbody>
                   </table>
@@ -77,7 +78,7 @@ export function ToOrderView({ lines }: { lines: OrderLine[] }) {
   );
 }
 
-function OrderRow({ line, orderedView }: { line: OrderLine; orderedView: boolean }) {
+function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   return (
@@ -100,7 +101,14 @@ function OrderRow({ line, orderedView }: { line: OrderLine; orderedView: boolean
         {line.overdue ? " overdue" : ""}
       </td>
       <td className="px-4 py-3 text-right">
-        {line.stockStatus === "ordered" ? (
+        {!canEdit ? (
+          line.orderedBy ? (
+            <p className="text-xs text-zinc-600">
+              {line.orderedBy}
+              {line.orderedAt ? ` · ${formatStamp(line.orderedAt)}` : ""}
+            </p>
+          ) : null
+        ) : line.stockStatus === "ordered" ? (
           <div className="space-y-1">
             <Button
               size="sm"

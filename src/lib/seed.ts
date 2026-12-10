@@ -2,21 +2,21 @@ import { randomUUID } from "crypto";
 import { CUSTOM_FIELDS, LABELS, LISTS, slugId } from "@/data/board-schema";
 import { canonicalizeOrderPlacedStatus, foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeProductionChecklists, removeUnusedLists, renameRedoList } from "./board-maintenance";
 import { renumberSharedInvoices } from "./invoice-numbering";
-import { adminCredentials, assertProductionConfig } from "./config";
+import { displayNameFromEmail, serverAllowlist } from "./allowlist";
+import { assertProductionConfig } from "./config";
 import { ensureReady, migrate, transaction } from "./db";
-import { hashPassword } from "./password";
+import { RETIRED_PASSWORD_HASH } from "./users";
 
 export async function seedCatalog(): Promise<{ adminCreated: boolean }> {
   if (LISTS.length !== 19) throw new Error(`Expected 19 lists, found ${LISTS.length}`);
   if (LABELS.length !== 50) throw new Error(`Expected 50 labels, found ${LABELS.length}`);
   if (CUSTOM_FIELDS.length !== 15) throw new Error(`Expected 15 custom fields, found ${CUSTOM_FIELDS.length}`);
 
-  const admin = adminCredentials();
   const now = new Date().toISOString();
   let adminCreated = false;
+  const { full, view } = serverAllowlist();
 
   await transaction(async (tx) => {
-    const existingAdmin = await tx.all<{ id: string }>("select id from users where email = ?", [admin.email]);
 
     for (const [index, list] of LISTS.entries()) {
       await tx.run(
@@ -70,14 +70,17 @@ export async function seedCatalog(): Promise<{ adminCreated: boolean }> {
       }
     }
 
-    if (!existingAdmin[0]) {
-      await tx.run(
-        `insert into users (id, email, name, password_hash, role, created_at)
-         select ?, ?, ?, ?, ?, ?
-         where not exists (select 1 from users where email = ?)`,
-        [randomUUID(), admin.email, admin.name, hashPassword(admin.password), "admin", now, admin.email],
-      );
-      adminCreated = true;
+    for (const [email, role] of [...full.map((email) => [email, "admin"] as const), ...view.map((email) => [email, "marketing"] as const)]) {
+      const existing = await tx.all<{ id: string }>("select id from users where email = ?", [email]);
+      if (!existing[0]) {
+        await tx.run(
+          `insert into users (id, email, name, password_hash, role, created_at) values (?, ?, ?, ?, ?, ?)`,
+          [randomUUID(), email, displayNameFromEmail(email), RETIRED_PASSWORD_HASH, role, now],
+        );
+        adminCreated = true;
+      } else {
+        await tx.run("update users set role = ? where email = ?", [role, email]);
+      }
     }
 
     await tx.run(

@@ -11,9 +11,9 @@ npm run dev
 
 Open http://127.0.0.1:4471.
 
-Copy `.env.example` to `.env.local` and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first launch. Those two are required even locally. The first launch creates `data/masten.db` with the 25 lists, 50 labels, 15 custom fields, and that one admin user. It does not create cards. Attachments land in `data/uploads` until a Vercel Blob token is set.
+Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` before signing in. The board still builds if those are empty; the sign-in page says they are missing. Set `BOARD_FULL_ACCESS_EMAILS` to the comma-separated addresses that should have full access, and `BOARD_VIEW_ONLY_EMAILS` for Marketing. Leave the view-only list empty until those addresses are known. Do not commit real addresses. The first launch creates `data/masten.db` with the 19 lists, 50 labels, and 15 custom fields. It does not create cards. Attachments land in `data/uploads` until a Vercel Blob token is set.
 
-Sign in with the email and password from `.env.local`.
+Sign in with Clerk. A verified email has to be on one of those lists, or already stored in the users table. Anyone else sees a page that asks them to talk to Jenny.
 
 Optional shop-floor sample cards (not for the live database):
 
@@ -21,7 +21,7 @@ Optional shop-floor sample cards (not for the live database):
 npm run db:seed:demo
 ```
 
-That adds demo staff `avery.chen@masten.test`, `jordan.hale@masten.test`, `priya.nandakumar@masten.test`, and `luis.ortega@masten.test`. They share `ADMIN_PASSWORD`. The command refuses to run against a remote database unless `ALLOW_DEMO_SEED=1`.
+That adds demo people `avery.chen@masten.test`, `jordan.hale@masten.test`, `priya.nandakumar@masten.test`, and `luis.ortega@masten.test` with full access. The command refuses to run against a remote database unless `ALLOW_DEMO_SEED=1`.
 
 Reset the local database (stop the dev server first, the file is open while it runs):
 
@@ -66,16 +66,16 @@ A card title is `Customer W.O.##### Inv.##### (n/m) size phone`. The board refre
 | `DATABASE_AUTH_TOKEN` | unused | Only for the Turso fallback. `TURSO_AUTH_TOKEN` is accepted as an alias |
 | `BLOB_READ_WRITE_TOKEN` | optional; files stay in `data/uploads` | Vercel Blob read/write token. Required |
 | `INTAKE_API_KEY` | `dev-masten-intake-key` if unset | long random key. Required, no default |
-| `SESSION_SECRET` | a dev-only string if unset | random string, at least 32 characters. Required |
-| `ADMIN_EMAIL` | required, no default | shop admin login. Required |
-| `ADMIN_PASSWORD` | required, at least 8 characters | used only when that admin user is first created |
-| `ADMIN_NAME` | optional, default `Shop admin` | display name for the new admin |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | required to sign in | Clerk publishable key. Missing keys fail at sign-in, not during the build |
+| `CLERK_SECRET_KEY` | required to sign in | Clerk secret key. Server only. Read at runtime |
+| `BOARD_FULL_ACCESS_EMAILS` | optional | comma-separated verified emails with full access |
+| `BOARD_VIEW_ONLY_EMAILS` | optional, empty if unset | comma-separated verified emails with the Marketing view-only role |
 
 Copy `.env.example` to `.env.local` for local overrides. Do not commit `.env.local`.
 
 ## Deploy on Vercel
 
-The board starts empty. Migration creates the 19 lists, 50 labels, 15 custom fields, and the admin user. It does not insert cards. Running it again does not change an existing admin password. It does delete cards that are still in the six retired lists above, and only those cards.
+The board starts empty of cards. Migration creates the 19 lists, 50 labels, and 15 custom fields. It copies `BOARD_FULL_ACCESS_EMAILS` and `BOARD_VIEW_ONLY_EMAILS` into the users table when those addresses are not already there, and it does not print the addresses. It does not insert cards. It does delete cards that are still in the six retired lists above, and only those cards. People already in `users` stay. Old password hashes stay in the table and are not used.
 
 1. Create a Cloudflare D1 database (dashboard, or `npx wrangler d1 create masten-production`). Copy the account id and the database UUID.
 2. Create a Cloudflare API token with Account permission **D1 Edit**. A read-only token cannot create tables or write cards.
@@ -88,9 +88,10 @@ CLOUDFLARE_D1_DATABASE_ID=your-database-uuid
 CLOUDFLARE_D1_API_TOKEN=the-d1-edit-token
 BLOB_READ_WRITE_TOKEN=the-vercel-blob-token
 INTAKE_API_KEY=a-long-random-key
-SESSION_SECRET=at-least-32-random-characters
-ADMIN_EMAIL=you@mastenonline.com
-ADMIN_PASSWORD=a-real-password
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
+CLERK_SECRET_KEY=sk_test_...
+BOARD_FULL_ACCESS_EMAILS=person@example.com
+BOARD_VIEW_ONLY_EMAILS=
 ```
 
 `DATABASE_URL` is not required when those three Cloudflare variables are set. The Node.js server calls the D1 HTTP API (`/query` for reads, `/raw` for writes). Statements that must commit together are sent as one `{ "batch": [...] }` request, because that API has no interactive transaction. If the D1 variables are unset, a Turso `DATABASE_URL` plus `DATABASE_AUTH_TOKEN` still works.
@@ -102,8 +103,7 @@ ADMIN_PASSWORD=a-real-password
 CLOUDFLARE_ACCOUNT_ID=your-account-id \
 CLOUDFLARE_D1_DATABASE_ID=your-database-uuid \
 CLOUDFLARE_D1_API_TOKEN=the-d1-edit-token \
-ADMIN_EMAIL=you@mastenonline.com \
-ADMIN_PASSWORD=... \
+BOARD_FULL_ACCESS_EMAILS=person@example.com \
 npm run db:migrate
 ```
 
@@ -293,7 +293,7 @@ The test uses a throwaway work order number and deletes that order before it exi
 
 SQLite. Development uses a local file. Production uses Cloudflare D1. A Turso libSQL database is an optional fallback when the D1 variables are unset.
 
-- `users` — staff. `role` is `admin` or `staff`.
+- `users` — the allowlist, matched by verified email. `role` is `admin` (full access) or `marketing` (view-only). `password_hash` is kept and unused. `clerk_user_id` is filled in the first time that person signs in.
 - `lists` — the shop columns, in `position` order. `kind` is `production`, `done`, or `utility`. To order only looks at open production cards, and it skips glass, foam, and discontinued mats.
 - `labels` — name and color.
 - `custom_fields` and `custom_field_options` — the 15 dropdowns.
@@ -312,14 +312,16 @@ The board scrolls sideways across the lists. On a phone, a touch drag starts onl
 
 A circle by the customer name moves that card to Completed. Clicking a card opens it over the board. Closing it leaves the board where it was. `/cards/<id>` still opens the card on its own page.
 
-Each tile shows the cover photo, the date the card was added, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Every signed-in person, staff included, can view, edit, and move every card. Only Users and Discontinued mats are admin-only.
+Each tile shows the cover photo, the date the card was added, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Full access can view, edit, and move every card, and can open Users and Discontinued mats. Marketing can browse every list and card, open details, and view or download pictures and attachments. Marketing cannot drag, edit, change a status, mark ordered, upload, delete, comment, or manage users.
 
 **To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark ordered sets that line to Order Placed and records who clicked and when. Undo order restores the status it had before that click. When every material on a card in **New Work Orders** is Order Placed, Backorder, In Stock, Here (or another in-shop status), or is glass or foam, the card moves to **Order(s) Placed** and a note says why. To Order, Pending, and Discontinued – not in stock, needs attention keep it from moving. If that auto-move is undone by one of those statuses, the card returns to New Work Orders. Cards already past Order(s) Placed are left where they are. The same check runs after an intake material update or a stock check.
 
 ## Accounts
 
-An admin opens **Users** in the header (`/users`) to add a person, reset a password, change a role, or remove an account. The email is the login. It does not have to be a real mailbox, so an address like `name@masten.test` is allowed. The password is at least 8 characters and is stored with the same hash as the first admin.
+Sign-in is Clerk. Access is the union of two server lists and the `users` table. `BOARD_FULL_ACCESS_EMAILS` is full access. `BOARD_VIEW_ONLY_EMAILS` is Marketing, and an empty or missing value means nobody has that role from the environment. Any verified email on the Clerk user is compared, ignoring case. A signed-in person on neither list sees **Not authorized** and is told to ask Jenny. They do not see the board.
 
-Staff who open `/users` or `/discontinued` get **403** and do not see the page. Anyone who is signed in can change their own password from **Password** in the header (`/account`).
+Full access can do everything an admin could do before, including Clients, Users, and Discontinued mats. Marketing can browse every list, card, and the Clients directory, and can view or download pictures and attachments. Marketing cannot drag, edit, change a status, mark ordered, upload, delete, comment, or manage users. A person with full access opens **Users** (`/users`) to add an email, set the name that shows up on activity, change a role, or remove someone who is not already on the server lists. The last full-access person in the table cannot be removed.
 
-The last admin cannot be removed or changed to staff. New accounts are created in the app. They are not written into the repo, the migration, or the demo seed.
+The same environment variable names work on Vercel and on Cloudflare. They are read at runtime, not baked in as Vercel-only configuration. `@clerk/nextjs` is used with `ClerkProvider`, `clerkMiddleware` in `src/proxy.ts`, and `await auth()`. Next.js 16 names that file `proxy.ts`. OpenNext on Cloudflare still looks for `middleware.ts` in some releases; when the app moves, confirm the adapter runs `proxy.ts`, or re-export the same handler from `middleware.ts` if it does not. `currentUser()` calls Clerk's Backend API, so the Worker needs outbound HTTPS to Clerk. Do not put real email addresses in the repository.
+
+`/api/intake` still uses `INTAKE_API_KEY` and does not use Clerk. Password login and the password page are retired. The old rows and password hashes are still in the database.

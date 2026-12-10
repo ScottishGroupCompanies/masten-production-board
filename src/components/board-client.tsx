@@ -7,6 +7,16 @@ const BoardView = dynamic(() => import("@/components/board-view").then((mod) => 
   ssr: false,
 });
 
-export function BoardClient({ data, userId, initialCardId = null }: { data: BoardData; userId: string; initialCardId?: string | null }) {
-  return <BoardView data={data} userId={userId} initialCardId={initialCardId} />;
+export function BoardClient({
+  data,
+  userId,
+  canEdit,
+  initialCardId = null,
+}: {
+  data: BoardData;
+  userId: string;
+  canEdit: boolean;
+  initialCardId?: string | null;
+}) {
+  return <BoardView data={data} userId={userId} canEdit={canEdit} initialCardId={initialCardId} />;
 }

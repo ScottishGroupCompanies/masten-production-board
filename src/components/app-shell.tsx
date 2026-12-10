@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { logout } from "@/app/actions";
+import { Suspense } from "react";
+import { AccountButton } from "@/components/account-button";
 import { MastenWordmark } from "@/components/masten-wordmark";
-import { Button } from "@/components/ui/button";
+import { canOpenUsers, roleLabel } from "@/lib/access";
 import type { CurrentUser } from "@/lib/auth";
 
 function NavLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
@@ -22,9 +23,10 @@ export function AppShell({
   children,
 }: {
   user: CurrentUser;
-  active: "board" | "order" | "card" | "users" | "account" | "discontinued";
+  active: "board" | "order" | "clients" | "card" | "users" | "discontinued";
   children: React.ReactNode;
 }) {
+  const fullAccess = canOpenUsers(user.role);
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[#f8f5ef] px-3 py-2.5 text-zinc-900 sm:px-4">
@@ -39,29 +41,27 @@ export function AppShell({
           <NavLink href="/to-order" active={active === "order"}>
             To order
           </NavLink>
-          {user.role === "admin" ? (
+          <NavLink href="/clients" active={active === "clients"}>
+            Clients
+          </NavLink>
+          {fullAccess ? (
             <NavLink href="/users" active={active === "users"}>
               Users
             </NavLink>
           ) : null}
-          {user.role === "admin" ? (
+          {fullAccess ? (
             <NavLink href="/discontinued" active={active === "discontinued"}>
               Discontinued
             </NavLink>
           ) : null}
-          <NavLink href="/account" active={active === "account"}>
-            Password
-          </NavLink>
         </nav>
         <div className="hidden text-right sm:block">
           <div className="text-sm leading-tight">{user.name}</div>
-          <div className="text-xs text-zinc-600">{user.role === "admin" ? "Admin" : "Staff"}</div>
+          <div className="text-xs text-zinc-600">{roleLabel(user.role)}</div>
         </div>
-        <form action={logout}>
-          <Button type="submit" variant="outline">
-            Sign out
-          </Button>
-        </form>
+        <Suspense fallback={<span className="inline-block size-8 rounded-full bg-zinc-200" aria-hidden />}>
+          <AccountButton />
+        </Suspense>
       </header>
       <div className="min-h-0 flex-1">{children}</div>
     </div>

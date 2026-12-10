@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/app-shell";
 import { ToOrderView } from "@/components/to-order-view";
+import { canEditBoard } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { getToOrder } from "@/lib/queries";
 import { ensureDatabase } from "@/lib/seed";
@@ -10,7 +11,7 @@ export default async function ToOrderPage() {
   const data = await getToOrder();
   return (
     <AppShell user={user} active="order">
-      <ToOrderView lines={data.lines} />
+      <ToOrderView lines={data.lines} canEdit={canEditBoard(user.role)} />
     </AppShell>
   );
 }

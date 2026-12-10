@@ -17,7 +17,9 @@ export default async function UsersPage() {
           <div>
             <h1 className="text-3xl font-semibold leading-snug">Users</h1>
             <p className="mt-1 max-w-2xl text-base leading-relaxed text-muted-foreground">
-              Add a staff or admin account. The email is the login and does not have to be a real mailbox.
+              Full access and Marketing emails can also be set on the server, in BOARD_FULL_ACCESS_EMAILS and BOARD_VIEW_ONLY_EMAILS.
+              Those addresses are merged with this list. Add someone here to grant access without changing the server variables.
+              A signed-in person on neither list is asked to talk to Jenny. Full access can change the board. Marketing can browse, including Clients, and download photos.
             </p>
           </div>
           <UsersManager users={users} currentUserId={user.id} soleAdminId={admins.length === 1 ? admins[0].id : null} />
