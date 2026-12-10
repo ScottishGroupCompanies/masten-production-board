@@ -96,6 +96,8 @@ describe("machine routes", () => {
   test("keeps intake, webhooks, and cron off Clerk", () => {
     assert.equal(isMachinePath("/api/intake"), true);
     assert.equal(isMachinePath("/api/intake/orders"), true);
+    assert.equal(isMachinePath("/api/intake/materials/in-use"), true);
+    assert.equal(isMachinePath("/api/intake/history"), true);
     assert.equal(isMachinePath("/api/webhooks/clerk"), true);
     assert.equal(isMachinePath("/api/cron/daily"), true);
     assert.equal(isMachinePath("/api/board/revision"), false);

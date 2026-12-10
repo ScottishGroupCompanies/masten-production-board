@@ -225,6 +225,75 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/stock-check \
 
 The response lists how many lines were checked and the changes (capped at 200).
 
+### Mats already on an active work order
+
+`GET /api/intake/materials/in-use?codes=C9631,B8471` is read-only. The order email uses it to say whether a mat on the new card is already on another job, so the shop can share one mat sheet. Send the codes from the order you just created. Repeat `codes` or separate them with commas. Up to 500 codes.
+
+A code matches a mat line when, after trimming, the letters and digits are the same ignoring case, spaces, and hyphens. One trailing `D` is the discontinued variant of that mat, so `C9631`, `c-9631`, and `C9631D` are the same mat. The response still shows the code you asked for and the exact code stored on the card. Only top mat, 2nd mat, and 3rd mat lines count. Frames, fillets, glass, and foam do not.
+
+A card is included only when it is an active work order:
+
+- `archived` is 0. A card marked archived is out even if it is still sitting in Matting or another production column. That includes imported Trello cards that were closed, and imports filed under Ready to be Archived because their old column is gone.
+- The list kind is `production`. Kind `done` is **Completed 🎊** and **Ready to be Archived**, so those columns are out even when an import left the archived flag unset.
+- Kind `utility` is not a work order: Master Customer List, Sales Leads, and Templates. The kind map also treats the retired Text Messages and Estimates/Quotes columns as utility.
+
+`finishedSize` is the card's dimensions. `materials[].size` is the mat sheet to buy for that finished size (32x40, 40x60, or check size), the same sizes To order shows. `materials[].status` is the stock status label.
+
+```bash
+curl -s "http://127.0.0.1:4471/api/intake/materials/in-use?codes=C9631,B8471" \
+  -H "Authorization: Bearer dev-masten-intake-key"
+```
+
+```json
+{
+  "activeRule": {
+    "includedListKind": "production",
+    "excludesArchived": true,
+    "doneLists": ["Completed 🎊", "Ready to be Archived"],
+    "utilityLists": ["Text Messages", "Estimates/Quotes", "Master Customer List", "Sales Leads", "Templates"],
+    "summary": "A work order is active when the card is not archived and its list kind is production. Done lists (Completed 🎊, Ready to be Archived) are out even when the card was never archived. A card with the archived flag set is out on every list. Utility lists (Text Messages, Estimates/Quotes, Master Customer List, Sales Leads, Templates) are not work orders."
+  },
+  "codes": [
+    {
+      "code": "C9631",
+      "baseCode": "C9631",
+      "inUse": true,
+      "cards": [
+        {
+          "cardId": "card-helen",
+          "workOrderNumber": "26530",
+          "invoiceNumber": "20250",
+          "customerName": "Helen Park",
+          "list": "Matting",
+          "listKind": "production",
+          "finishedSize": "16x20",
+          "pieceIndex": 1,
+          "pieceCount": 1,
+          "materials": [
+            {
+              "itemCode": "C9631D",
+              "kind": "top_mat",
+              "kindLabel": "Top mat",
+              "status": "In Stock",
+              "statusId": "in_stock",
+              "size": "32x40"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "B8471",
+      "baseCode": "B8471",
+      "inUse": false,
+      "cards": []
+    }
+  ]
+}
+```
+
+That sample is the shape, not a live card. `C9631` is in use because a Matting card stores `C9631D`. `B8471` is not on any active work order. A missing or empty `codes` value returns 400.
+
 ### Discontinued mat codes
 
 Admins edit the list at `/discontinued`. The same list is available to the intake API. A code matches with or without a trailing D, and hyphens are ignored. `mode` is `add` (default) or `replace`.
@@ -266,6 +335,45 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/orders/12345/move \
   -H "Content-Type: application/json" \
   -d '{"list":"Verify Mat Before Ordering"}'
 ```
+
+### List work orders
+
+`GET /api/intake/orders` lists cards. It does not replace `GET /api/intake/orders/12345`, which still reads one work order. `list` is a column name, matched without case sensitivity (`matting`, `Completed`, and `Completed 🎊` all resolve). An unknown name returns 400 and the real list names. `active=true` (also `1` or `yes`) is the same active work order rule as the mat lookup: not archived, production lists only. `active=false` (also `0` or `no`) is everything else: archived cards, Completed 🎊, Ready to be Archived, and utility lists. Omit `active` to return every card.
+
+```bash
+curl -s "http://127.0.0.1:4471/api/intake/orders?list=Matting&active=true" \
+  -H "Authorization: Bearer dev-masten-intake-key"
+```
+
+```json
+{
+  "list": "Matting",
+  "active": true,
+  "activeRule": {
+    "includedListKind": "production",
+    "excludesArchived": true,
+    "doneLists": ["Completed 🎊", "Ready to be Archived"],
+    "utilityLists": ["Text Messages", "Estimates/Quotes", "Master Customer List", "Sales Leads", "Templates"],
+    "summary": "A work order is active when the card is not archived and its list kind is production. Done lists (Completed 🎊, Ready to be Archived) are out even when the card was never archived. A card with the archived flag set is out on every list. Utility lists (Text Messages, Estimates/Quotes, Master Customer List, Sales Leads, Templates) are not work orders."
+  },
+  "orders": [
+    {
+      "cardId": "card-helen",
+      "workOrderNumber": "26530",
+      "invoiceNumber": "20250",
+      "customerName": "Helen Park",
+      "list": "Matting",
+      "listKind": "production",
+      "archived": false,
+      "finishedSize": "16x20",
+      "pieceIndex": 1,
+      "pieceCount": 1
+    }
+  ]
+}
+```
+
+`list` and `active` are `null` when those filters are omitted. `orders` is the full match, in board order.
 
 ### Read it back
 
@@ -339,7 +447,7 @@ The test uses a throwaway work order number and deletes that order before it exi
 SQLite. Development uses a local file. Production uses Cloudflare D1. A Turso libSQL database is an optional fallback when the D1 variables are unset.
 
 - `users` — the allowlist, matched by verified email. `role` is `admin` (full access) or `marketing` (view-only). `password_hash` is kept and unused. `clerk_user_id` is filled in the first time that person signs in.
-- `lists` — the shop columns, in `position` order. `kind` is `production`, `done`, or `utility`. To order only looks at open production cards, and it skips glass, foam, and discontinued mats.
+- `lists` — the shop columns, in `position` order. `kind` is `production`, `done`, or `utility`. `done` is Completed 🎊 and Ready to be Archived. A card is an active work order when `archived` is 0 and its list kind is `production`. Utility columns (Master Customer List, Sales Leads, Templates) are not work orders. Archiving a card takes it out of active work even when the card stays in a production column. To order only looks at open production cards, and it skips glass, foam, and discontinued mats.
 - `labels` — name and color.
 - `custom_fields` and `custom_field_options` — the 15 dropdowns.
 - `cards` — one row per piece. Unique on (`work_order_number`, `piece_index`) when a work order is set. `piece_index` and `piece_count` are the work order's place on its invoice (N of M distinct work orders) when that work order has one card. Holds customer, phone, email, invoice, dimensions (`size`), due date, start date, working notes, and the description sections. Connected Orders on the card are the other work orders that share the invoice number.

@@ -4,7 +4,9 @@ import { CardError, type CardInput } from "./board-types";
 import { listDiscontinued, reapplyDiscontinuedFlags, removeDiscontinued, replaceDiscontinued } from "./discontinued";
 import { D1_MAX_BOUND_PARAMETERS } from "./d1";
 import { all, transaction } from "./db";
-import { getCard, piecesForWorkOrder } from "./queries";
+import { activeWorkOrderRule, matsInUse, parseMatCodeQuery } from "./mat-in-use";
+import { matchListName, parseOrderListQuery } from "./order-list";
+import { activeMatUseRows, boardLists, getCard, listWorkOrders, piecesForWorkOrder } from "./queries";
 import { foldFilletInputs, isFilletKind, type LooseFillet } from "./fillets";
 import { applyStockCheck } from "./stock-sync";
 import { removeUpload } from "./storage";
@@ -269,6 +271,28 @@ export async function deleteOrder(workOrder: string) {
   });
   for (const file of files) await removeUpload(file.storage_key);
   return { workOrderNumber: workOrder, deleted: pieces.map((piece) => piece.id) };
+}
+
+export async function readMatsInUse(requestUrl: string) {
+  const codes = parseMatCodeQuery(new URL(requestUrl).searchParams);
+  return matsInUse(codes, await activeMatUseRows());
+}
+
+export async function readOrderList(requestUrl: string) {
+  const parsed = parseOrderListQuery(new URL(requestUrl).searchParams);
+  const lists = await boardLists();
+  const list = parsed.list ? matchListName(lists, parsed.list) : null;
+  if (parsed.list && !list) {
+    const names = lists.map((item) => item.name).join(", ");
+    throw new CardError(`No list named "${parsed.list}". Lists: ${names}.`);
+  }
+  const orders = await listWorkOrders({ listId: list?.id ?? null, active: parsed.active });
+  return {
+    list: list?.name ?? null,
+    active: parsed.active,
+    activeRule: activeWorkOrderRule(),
+    orders,
+  };
 }
 
 export async function readOrder(workOrder: string) {

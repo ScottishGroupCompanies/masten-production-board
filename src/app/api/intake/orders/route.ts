@@ -1,6 +1,17 @@
 import { authorizeIntake, intakeError } from "@/lib/http";
-import { upsertOrder } from "@/lib/intake";
+import { readOrderList, upsertOrder } from "@/lib/intake";
 import { ensureDatabase } from "@/lib/seed";
+
+export async function GET(request: Request) {
+  const denied = authorizeIntake(request);
+  if (denied) return denied;
+  try {
+    await ensureDatabase();
+    return Response.json(await readOrderList(request.url));
+  } catch (error) {
+    return intakeError(error);
+  }
+}
 
 async function upsert(request: Request) {
   const denied = authorizeIntake(request);
