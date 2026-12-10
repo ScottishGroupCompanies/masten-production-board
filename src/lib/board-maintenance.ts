@@ -246,11 +246,28 @@ export async function canonicalizeOrderPlacedStatus(): Promise<number> {
 
 /** The Production checklist is no longer part of a card. */
 export async function removeProductionChecklists(): Promise<number> {
-  const lists = await all<{ id: string }>("select id from checklists where title = ?", ["Production"]);
+  const lists = await all<{ id: string }>(
+    `select checklists.id from checklists
+     join cards on cards.id = checklists.card_id
+     where checklists.title = ? and coalesce(cards.origin, 'live') != 'trello'`,
+    ["Production"],
+  );
   if (!lists.length) return 0;
   await transaction(async (tx) => {
-    await tx.run("delete from checklist_items where checklist_id in (select id from checklists where title = ?)", ["Production"]);
-    await tx.run("delete from checklists where title = ?", ["Production"]);
+    await tx.run(
+      `delete from checklist_items where checklist_id in (
+         select checklists.id from checklists
+         join cards on cards.id = checklists.card_id
+         where checklists.title = ? and coalesce(cards.origin, 'live') != 'trello'
+       )`,
+      ["Production"],
+    );
+    await tx.run(
+      `delete from checklists where title = ? and card_id in (
+         select id from cards where coalesce(origin, 'live') != 'trello'
+       )`,
+      ["Production"],
+    );
   });
   return lists.length;
 }

@@ -66,7 +66,7 @@ export async function applyStockCheck(body: unknown, actorName = BOT_NAME) {
     `select material_lines.id, material_lines.card_id, material_lines.kind, material_lines.item_code,
             material_lines.vendor, material_lines.stock_status, cards.work_order_number, cards.archived
      from material_lines join cards on cards.id = material_lines.card_id
-     where cards.archived = 0`,
+     where cards.archived = 0 and coalesce(cards.origin, 'live') != 'trello'`,
   );
 
   const changes: StockChange[] = [];

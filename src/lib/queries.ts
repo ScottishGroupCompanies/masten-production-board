@@ -1,10 +1,11 @@
 import { kindLabel, statusesInBuckets, type MaterialKind, type StockStatus } from "@/data/board-schema";
+import { groupClients, type ClientEntry, type ClientSourceCard } from "./client-directory";
 import { discontinuedStemSet } from "./discontinued";
 import { all, get } from "./db";
 import { cardTitle, isOverdue, shopToday } from "./format";
 import { pieceForDisplay } from "./invoice-numbering";
 import { isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
-import type { BoardCard, BoardData, CardDetail, MaterialView, OrderLine } from "./board-types";
+import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type MaterialView, type OrderLine } from "./board-types";
 
 type CardRow = {
   id: string;
@@ -30,6 +31,7 @@ type CardRow = {
   working_notes?: string;
   customer_record_id: string | null;
   created_at?: string;
+  origin?: string | null;
   list_name?: string;
   list_kind?: string;
 };
@@ -107,6 +109,7 @@ export async function getBoard(): Promise<BoardData> {
   }
   const ordersByInvoice = new Map<string, (string | null)[]>();
   for (const card of cards) {
+    if (card.origin === TRELLO_ORIGIN) continue;
     const invoice = card.invoice_number?.trim();
     if (!invoice) continue;
     const orders = ordersByInvoice.get(invoice) ?? [];
@@ -123,14 +126,17 @@ export async function getBoard(): Promise<BoardData> {
       .map((card) => {
         const lines = materialsByCard.get(card.id) ?? [];
         const archived = Number(card.archived) === 1;
-        const shown = pieceForDisplay(
-          {
-            workOrderNumber: card.work_order_number,
-            pieceIndex: card.piece_index,
-            pieceCount: card.piece_count,
-          },
-          ordersByInvoice.get(card.invoice_number?.trim() ?? "") ?? [],
-        );
+        const historical = card.origin === TRELLO_ORIGIN;
+        const shown = historical
+          ? { pieceIndex: card.piece_index, pieceCount: card.piece_count }
+          : pieceForDisplay(
+              {
+                workOrderNumber: card.work_order_number,
+                pieceIndex: card.piece_index,
+                pieceCount: card.piece_count,
+              },
+              ordersByInvoice.get(card.invoice_number?.trim() ?? "") ?? [],
+            );
         return {
           id: card.id,
           listId: card.list_id,
@@ -162,6 +168,7 @@ export async function getBoard(): Promise<BoardData> {
           materials: lines,
           coverAttachmentId: coverByCard.get(card.id) ?? null,
           hasPdf: pdfCardIds.has(card.id),
+          historical,
         } satisfies BoardCard;
       })
       .sort((a, b) => a.position - b.position),
@@ -248,16 +255,18 @@ export async function getCard(id: string): Promise<CardDetail | null> {
       )
     : [];
   const titleOf = (item: CardRow) => {
-    const shown = pieceForDisplay(
-      {
-        workOrderNumber: item.work_order_number,
-        pieceIndex: item.piece_index,
-        pieceCount: item.piece_count,
-      },
-      board.cards
-        .filter((mate) => mate.invoiceNumber && mate.invoiceNumber === item.invoice_number)
-        .map((mate) => mate.workOrderNumber),
-    );
+    const shown = item.origin === TRELLO_ORIGIN
+      ? { pieceIndex: item.piece_index, pieceCount: item.piece_count }
+      : pieceForDisplay(
+          {
+            workOrderNumber: item.work_order_number,
+            pieceIndex: item.piece_index,
+            pieceCount: item.piece_count,
+          },
+          board.cards
+            .filter((mate) => !mate.historical && mate.invoiceNumber && mate.invoiceNumber === item.invoice_number)
+            .map((mate) => mate.workOrderNumber),
+        );
     return cardTitle({
       customerName: item.customer_name,
       workOrderNumber: item.work_order_number,
@@ -288,7 +297,7 @@ export async function getCard(id: string): Promise<CardDetail | null> {
       options: optionsByField.get(field.id) ?? [],
     })),
     notes: notes.map((note) => ({ id: note.id, authorName: note.author_name, body: note.body, createdAt: note.created_at })),
-    checklists: checklists.filter((list) => list.title !== "Production").map((list) => ({
+    checklists: checklists.filter((list) => card.historical || list.title !== "Production").map((list) => ({
       id: list.id,
       title: list.title,
       items: items
@@ -340,6 +349,7 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
     ordered_by: string | null;
     ordered_at: string | null;
     card_id: string;
+    origin: string | null;
     customer_name: string;
     work_order_number: string | null;
     invoice_number: string | null;
@@ -353,7 +363,7 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
   }>(
     `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
             material_lines.ordered_by, material_lines.ordered_at,
-            cards.id as card_id, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
+            cards.id as card_id, cards.origin, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
             cards.piece_count, cards.size, cards.phone, cards.due_date, lists.name as list_name, lists.kind as list_kind
      from material_lines
      join cards on cards.id = material_lines.card_id
@@ -367,14 +377,16 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
   return {
     today,
     lines: rows.filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems)).map((row) => {
-      const shown = pieceForDisplay(
-        {
-          workOrderNumber: row.work_order_number,
-          pieceIndex: row.piece_index,
-          pieceCount: row.piece_count,
-        },
-        invoiceOrders.get(row.invoice_number?.trim() ?? "") ?? [],
-      );
+      const shown = row.origin === TRELLO_ORIGIN
+        ? { pieceIndex: row.piece_index, pieceCount: row.piece_count }
+        : pieceForDisplay(
+            {
+              workOrderNumber: row.work_order_number,
+              pieceIndex: row.piece_index,
+              pieceCount: row.piece_count,
+            },
+            invoiceOrders.get(row.invoice_number?.trim() ?? "") ?? [],
+          );
       return {
       materialId: row.id,
       kind: row.kind,
@@ -418,7 +430,9 @@ async function workOrdersByInvoice(invoices: (string | null)[]): Promise<Map<str
   for (let index = 0; index < unique.length; index += 80) {
     const chunk = unique.slice(index, index + 80);
     const rows = await all<{ invoice_number: string; work_order_number: string | null }>(
-      `select invoice_number, work_order_number from cards where invoice_number in (${chunk.map(() => "?").join(", ")})`,
+      `select invoice_number, work_order_number from cards
+       where invoice_number in (${chunk.map(() => "?").join(", ")})
+         and coalesce(origin, 'live') != 'trello'`,
       chunk,
     );
     for (const row of rows) {
@@ -443,4 +457,58 @@ export async function piecesForWorkOrder(workOrder: string) {
     "select id, piece_index, list_id from cards where work_order_number = ? order by piece_index",
     [workOrder],
   );
+}
+
+export async function getClients(): Promise<{ revision: string; clients: ClientEntry[] }> {
+  const [rows, revisionRow, meta] = await Promise.all([
+    all<{
+      id: string;
+      customer_name: string;
+      phone: string;
+      email: string;
+      work_order_number: string | null;
+      invoice_number: string | null;
+      piece_index: number | null;
+      piece_count: number | null;
+      size: string;
+      art_description: string;
+      working_notes: string;
+      due_date: string | null;
+      created_at: string;
+      updated_at: string;
+      archived: number;
+      origin: string | null;
+      list_name: string;
+    }>(
+      `select cards.id, cards.customer_name, cards.phone, cards.email, cards.work_order_number, cards.invoice_number,
+              cards.piece_index, cards.piece_count, cards.size, cards.art_description, cards.working_notes,
+              cards.due_date, cards.created_at, cards.updated_at, cards.archived, cards.origin, lists.name as list_name
+       from cards join lists on lists.id = cards.list_id`,
+    ),
+    get<{ revision: string | null; n: number | bigint }>("select max(updated_at) as revision, count(*) as n from cards"),
+    get<{ value: string }>("select value from meta where key = ?", ["board_revision"]),
+  ]);
+  const cards: ClientSourceCard[] = rows.map((row) => ({
+    id: row.id,
+    customerName: row.customer_name,
+    phone: row.phone ?? "",
+    email: row.email ?? "",
+    workOrderNumber: row.work_order_number,
+    invoiceNumber: row.invoice_number,
+    pieceIndex: row.piece_index == null ? null : Number(row.piece_index),
+    pieceCount: row.piece_count == null ? null : Number(row.piece_count),
+    size: row.size ?? "",
+    artDescription: row.art_description ?? "",
+    workingNotes: row.working_notes ?? "",
+    dueDate: row.due_date,
+    createdAt: row.created_at ?? "",
+    updatedAt: row.updated_at ?? "",
+    listName: row.list_name,
+    archived: Number(row.archived) === 1,
+    historical: row.origin === TRELLO_ORIGIN,
+  }));
+  return {
+    revision: `${revisionRow?.revision ?? ""}:${Number(revisionRow?.n ?? 0)}:${meta?.value ?? ""}`,
+    clients: groupClients(cards),
+  };
 }

@@ -22,7 +22,7 @@ export function AppShell({
   children,
 }: {
   user: CurrentUser;
-  active: "board" | "order" | "card" | "users" | "account" | "discontinued";
+  active: "board" | "order" | "clients" | "card" | "users" | "account" | "discontinued";
   children: React.ReactNode;
 }) {
   return (
@@ -38,6 +38,9 @@ export function AppShell({
           </NavLink>
           <NavLink href="/to-order" active={active === "order"}>
             To order
+          </NavLink>
+          <NavLink href="/clients" active={active === "clients"}>
+            Clients
           </NavLink>
           {user.role === "admin" ? (
             <NavLink href="/users" active={active === "users"}>
