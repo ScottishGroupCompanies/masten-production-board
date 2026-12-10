@@ -35,6 +35,8 @@ export type BoardCard = {
   materials: MaterialView[];
   coverAttachmentId: string | null;
   hasPdf: boolean;
+  /** True when the card was brought in from Trello and has not been claimed by live intake. */
+  historical: boolean;
 };
 
 export type BoardData = {
@@ -122,7 +124,12 @@ export type CardInput = {
   materials?: { kind: string; itemCode: string; vendor?: string; stockStatus?: string; shopStatus?: string; description?: string }[];
   replaceMaterials?: boolean;
   ensureDefaults?: boolean;
+  /** Live intake sets this so a previously imported Trello card becomes a normal shop card. */
+  claimLive?: boolean;
 };
+
+/** Cards imported from Trello. Live intake and staff-created cards stay `live`. */
+export const TRELLO_ORIGIN = "trello";
 
 export class CardError extends Error {
   status: number;

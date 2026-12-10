@@ -305,6 +305,9 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
       if (input.labelNames) changes.push("labels");
       if (input.customFields) changes.push("custom fields");
       if (changes.length) await activity(tx, id, actor, "updated", `${actor.name} updated ${changes.join(", ")}.`);
+      if (input.claimLive) {
+        await tx.run("update cards set origin = 'live' where id = ? and origin = 'trello'", [id]);
+      }
       await applyInvoiceNumbering(tx, nextInvoice);
       if (card.invoice_number && card.invoice_number !== nextInvoice) await applyInvoiceNumbering(tx, card.invoice_number);
       return { listName, pieceIndex, materials };
@@ -397,12 +400,13 @@ export async function writeLineStatus(tx: Tx, materialId: string, next: StockSta
 }
 
 export async function reconcileOrderPlacement(tx: Tx, cardId: string, actor: Actor) {
-  const card = await tx.all<{ list_name: string; auto_order_placed: number }>(
-    `select lists.name as list_name, cards.auto_order_placed
+  const card = await tx.all<{ list_name: string; auto_order_placed: number; origin: string | null }>(
+    `select lists.name as list_name, cards.auto_order_placed, cards.origin
      from cards join lists on lists.id = cards.list_id where cards.id = ?`,
     [cardId],
   );
   if (!card[0]) return;
+  if (card[0].origin === "trello") return;
   const lines = await tx.all<{ kind: string; stock_status: string }>(
     "select kind, stock_status from material_lines where card_id = ?",
     [cardId],

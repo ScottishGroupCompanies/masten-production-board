@@ -113,7 +113,8 @@ export async function applyInvoiceNumbering(tx: Tx, invoiceNumber: string | null
     piece_index: number | null;
     piece_count: number | null;
   }>(
-    "select id, work_order_number, piece_index, piece_count from cards where invoice_number = ?",
+    `select id, work_order_number, piece_index, piece_count from cards
+     where invoice_number = ? and coalesce(origin, 'live') != 'trello'`,
     [invoice],
   );
   const updates = planInvoiceNumbering(rows.map((row) => ({
@@ -143,7 +144,8 @@ export async function renumberSharedInvoices(): Promise<number> {
   }>(
     `select id, invoice_number, work_order_number, piece_index, piece_count
      from cards
-     where invoice_number is not null and trim(invoice_number) != ''`,
+     where invoice_number is not null and trim(invoice_number) != ''
+       and coalesce(origin, 'live') != 'trello'`,
   );
   const byInvoice = new Map<string, InvoicePieceCard[]>();
   for (const row of rows) {
