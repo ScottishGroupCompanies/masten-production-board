@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { reapplyDiscontinuedFlags, removeDiscontinued, replaceDiscontinued } from "@/lib/discontinued";
 import { ensureDatabase } from "@/lib/seed";
@@ -21,6 +22,7 @@ export async function addDiscontinuedCode(_prev: DiscResult | null, formData: Fo
     revalidatePath("/");
     return { ok: true };
   } catch (error) {
+    unstable_rethrow(error);
     return { ok: false, error: error instanceof Error ? error.message : "Could not save that code." };
   }
 }
@@ -36,6 +38,7 @@ export async function deleteDiscontinuedCode(code: string): Promise<DiscResult> 
     revalidatePath("/");
     return { ok: true };
   } catch (error) {
+    unstable_rethrow(error);
     return { ok: false, error: error instanceof Error ? error.message : "Could not remove that code." };
   }
 }

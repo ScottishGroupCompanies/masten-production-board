@@ -131,7 +131,17 @@ function addDays(iso: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
-export function BoardView({ data, userId, initialCardId = null }: { data: BoardData; userId: string; initialCardId?: string | null }) {
+export function BoardView({
+  data,
+  userId,
+  canEdit,
+  initialCardId = null,
+}: {
+  data: BoardData;
+  userId: string;
+  canEdit: boolean;
+  initialCardId?: string | null;
+}) {
   const router = useRouter();
   const [cards, setCards] = useState(data.cards);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
@@ -298,6 +308,7 @@ export function BoardView({ data, userId, initialCardId = null }: { data: BoardD
         total={cards.filter((card) => !card.archived).length}
         filtered={Boolean(filtered)}
         dragLocked={dragLocked}
+        canEdit={canEdit}
         onToggleDragLock={toggleDragLock}
       />
       <DndContext
@@ -328,31 +339,39 @@ export function BoardView({ data, userId, initialCardId = null }: { data: BoardD
                 cards={columnCards}
                 openCount={openCount}
                 archivedCount={archivedCount}
-                dragEnabled={!filtered && !dragLocked}
+                dragEnabled={canEdit && !filtered && !dragLocked}
                 dropIndex={preview?.listId === list.id ? preview.index : null}
                 suppressClick={suppressClick}
                 completedListId={data.lists.find((item) => item.name === COMPLETED_LIST_NAME)?.id ?? ""}
                 onOpen={showCard}
-                onComplete={(card) => {
-                  startTransition(async () => {
-                    const result = await moveCardTo(card.id, COMPLETED_LIST_NAME);
-                    if (!result.ok) toast.error(result.error);
-                    else {
-                      const listId = data.lists.find((item) => item.name === COMPLETED_LIST_NAME)?.id;
-                      if (listId) setCards((current) => current.map((item) => (item.id === card.id ? { ...item, listId } : item)));
-                    }
-                    router.refresh();
-                  });
-                }}
-                onAdd={() => setDraftList(list)}
-                onArchive={(card) => {
-                  startTransition(async () => {
-                    const result = await archiveCard(card.id, !card.archived);
-                    if (!result.ok) toast.error(result.error);
-                    else setCards((current) => current.map((item) => (item.id === card.id ? { ...item, archived: !card.archived } : item)));
-                    router.refresh();
-                  });
-                }}
+                onComplete={
+                  canEdit
+                    ? (card) => {
+                        startTransition(async () => {
+                          const result = await moveCardTo(card.id, COMPLETED_LIST_NAME);
+                          if (!result.ok) toast.error(result.error);
+                          else {
+                            const listId = data.lists.find((item) => item.name === COMPLETED_LIST_NAME)?.id;
+                            if (listId) setCards((current) => current.map((item) => (item.id === card.id ? { ...item, listId } : item)));
+                          }
+                          router.refresh();
+                        });
+                      }
+                    : undefined
+                }
+                onAdd={canEdit ? () => setDraftList(list) : undefined}
+                onArchive={
+                  canEdit
+                    ? (card) => {
+                        startTransition(async () => {
+                          const result = await archiveCard(card.id, !card.archived);
+                          if (!result.ok) toast.error(result.error);
+                          else setCards((current) => current.map((item) => (item.id === card.id ? { ...item, archived: !card.archived } : item)));
+                          router.refresh();
+                        });
+                      }
+                    : undefined
+                }
               />
             );
           })}
@@ -366,7 +385,7 @@ export function BoardView({ data, userId, initialCardId = null }: { data: BoardD
         <DialogContent className="top-2 flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100%-0.75rem)] max-w-5xl translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
           {openCard ? (
             <div className="min-h-0 flex-1 overflow-hidden">
-              <CardDetailView card={openCard} board={data} onOpenCard={showCard} />
+              <CardDetailView card={openCard} board={data} canEdit={canEdit} onOpenCard={showCard} />
             </div>
           ) : (
             <p className="p-6 text-sm text-muted-foreground">Loading card…</p>
@@ -394,6 +413,7 @@ function FilterBar({
   total,
   filtered,
   dragLocked,
+  canEdit,
   onToggleDragLock,
 }: {
   data: BoardData;
@@ -403,6 +423,7 @@ function FilterBar({
   total: number;
   filtered: boolean;
   dragLocked: boolean;
+  canEdit: boolean;
   onToggleDragLock: () => void;
 }) {
   return (
@@ -422,10 +443,14 @@ function FilterBar({
         <FilterSelect label="Assignee" value={filters.assignee} onChange={(assignee) => setFilters({ ...filters, assignee })} options={[{ value: "", label: "Anyone" }, { value: "none", label: "Unassigned" }, ...data.users.map((user) => ({ value: user.id, label: user.name }))]} />
         <FilterSelect label="Due" value={filters.due} onChange={(due) => setFilters({ ...filters, due })} options={[{ value: "", label: "Any due date" }, { value: "overdue", label: "Overdue" }, { value: "week", label: "Due in 7 days" }, { value: "none", label: "No due date" }]} />
         <FilterSelect label="Materials" value={filters.material} onChange={(material) => setFilters({ ...filters, material })} options={[{ value: "", label: "Any material status" }, ...STOCK_STATUSES.map((status) => ({ value: status.id, label: status.label }))]} />
-        <Button type="button" variant={dragLocked ? "default" : "outline"} onClick={onToggleDragLock} aria-pressed={dragLocked}>
-          {dragLocked ? <Lock /> : <LockOpen />}
-          {dragLocked ? "Unlock dragging" : "Lock dragging"}
-        </Button>
+        {canEdit ? (
+          <Button type="button" variant={dragLocked ? "default" : "outline"} onClick={onToggleDragLock} aria-pressed={dragLocked}>
+            {dragLocked ? <Lock /> : <LockOpen />}
+            {dragLocked ? "Unlock dragging" : "Lock dragging"}
+          </Button>
+        ) : (
+          <p className="text-sm text-zinc-600">View only</p>
+        )}
         <Label className="flex min-h-10 items-center gap-2 rounded-lg border bg-card px-2.5 text-sm font-normal">
           <Switch checked={filters.archived} onCheckedChange={(archived) => setFilters({ ...filters, archived })} />
           Archived
@@ -437,7 +462,7 @@ function FilterBar({
         ) : null}
         <p className="ml-auto text-sm text-muted-foreground">
           {count} shown · {total} open
-          {filtered || dragLocked ? " · drag paused" : ""}
+          {!canEdit ? " · view only" : filtered || dragLocked ? " · drag paused" : ""}
         </p>
       </div>
     </div>
@@ -517,9 +542,9 @@ function Column({
   suppressClick: RefObject<boolean>;
   completedListId: string;
   onOpen: (id: string) => void;
-  onComplete: (card: BoardCard) => void;
-  onAdd: () => void;
-  onArchive: (card: BoardCard) => void;
+  onComplete?: (card: BoardCard) => void;
+  onAdd?: () => void;
+  onArchive?: (card: BoardCard) => void;
 }) {
   const { setNodeRef } = useDroppable({ id: `list:${list.id}`, disabled: !dragEnabled, data: { type: "list", listId: list.id } });
   const targeted = dropIndex != null;
@@ -537,16 +562,18 @@ function Column({
             {archivedCount ? ` · ${archivedCount} archived` : ""}
           </p>
         </div>
-        <Button variant="ghost" size="icon-sm" aria-label={`Add a card to ${list.name}`} onClick={onAdd}>
-          <Plus />
-        </Button>
+        {onAdd ? (
+          <Button variant="ghost" size="icon-sm" aria-label={`Add a card to ${list.name}`} onClick={onAdd}>
+            <Plus />
+          </Button>
+        ) : null}
       </header>
       <div data-column-scroll="true" className="min-h-16 flex-1 touch-pan-y space-y-2 overflow-y-auto overscroll-y-contain px-2 pb-3">
         <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
           {cards.map((card, index) => (
             <Fragment key={card.id}>
               {dropIndex === index ? <DropLine /> : null}
-              <SortableCard card={card} dragEnabled={dragEnabled} suppressClick={suppressClick} completed={card.listId === completedListId} onOpen={onOpen} onComplete={onComplete} onArchive={onArchive} />
+              <SortableCard card={card} dragEnabled={dragEnabled} suppressClick={suppressClick} completed={card.listId === completedListId} onOpen={onOpen} onComplete={onComplete ? () => onComplete(card) : undefined} onArchive={onArchive ? () => onArchive(card) : undefined} />
             </Fragment>
           ))}
         </SortableContext>
@@ -575,8 +602,8 @@ function SortableCard({
   suppressClick: RefObject<boolean>;
   completed: boolean;
   onOpen: (id: string) => void;
-  onComplete: (card: BoardCard) => void;
-  onArchive: (card: BoardCard) => void;
+  onComplete?: () => void;
+  onArchive?: () => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useSortable({
     id: card.id,
@@ -598,7 +625,7 @@ function SortableCard({
         onOpen(card.id);
       }}
     >
-      <CardFace card={card} completed={completed} suppressClick={suppressClick} onOpen={() => onOpen(card.id)} onComplete={() => onComplete(card)} onArchive={() => onArchive(card)} />
+      <CardFace card={card} completed={completed} suppressClick={suppressClick} onOpen={() => onOpen(card.id)} onComplete={onComplete} onArchive={onArchive} />
     </div>
   );
 }
@@ -633,7 +660,7 @@ function CardFace({
       ) : null}
       <div className="p-2.5">
       <div className="flex items-start gap-2">
-        {overlay ? null : (
+        {overlay || !onComplete ? null : (
           <button
             type="button"
             aria-label={completed ? `${card.customerName} is in Completed` : `Move ${card.customerName} to Completed`}

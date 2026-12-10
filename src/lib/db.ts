@@ -385,8 +385,14 @@ export async function migrate(): Promise<void> {
   await addColumnIfMissing("material_lines", "prior_status", "prior_status TEXT");
   await addColumnIfMissing("material_lines", "ordered_by", "ordered_by TEXT");
   await addColumnIfMissing("material_lines", "ordered_at", "ordered_at TEXT");
+  await addColumnIfMissing("users", "clerk_user_id", "clerk_user_id TEXT");
+  await run(
+    "create unique index if not exists users_clerk_user_id on users(clerk_user_id) where clerk_user_id is not null",
+  );
   await run("CREATE UNIQUE INDEX IF NOT EXISTS cards_trello_id ON cards(trello_id) WHERE trello_id IS NOT NULL");
   await run("CREATE UNIQUE INDEX IF NOT EXISTS notes_external ON notes(card_id, external_id) WHERE external_id IS NOT NULL");
+  // The allowlist has two roles. People who could sign in before Clerk keep full access.
+  await run("update users set role = 'admin' where role not in ('admin', 'marketing')");
 }
 
 export function ensureReady(task: () => Promise<void>): Promise<void> {

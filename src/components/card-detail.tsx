@@ -45,10 +45,12 @@ type Action = { ok: boolean; error?: string };
 export function CardDetailView({
   card,
   board,
+  canEdit,
   onOpenCard,
 }: {
   card: CardDetail;
   board: BoardData;
+  canEdit: boolean;
   onOpenCard?: (id: string) => void;
 }) {
   const router = useRouter();
@@ -97,11 +99,13 @@ export function CardDetailView({
     <div className="h-full overflow-y-auto bg-[#f6f3ec] text-zinc-900">
       <div className={`relative flex items-center justify-center bg-[#e4e6e9] ${cover ? "h-72 sm:h-96" : "h-16"}`}>
         <label className="absolute top-4 left-4 z-10">
-          <span className="sr-only">Move to list</span>
+          <span className="sr-only">{canEdit ? "Move to list" : "List"}</span>
           <select
             aria-label="List"
+            disabled={!canEdit}
             value={card.listId}
             onChange={(event) => {
+              if (!canEdit) return;
               const list = board.lists.find((item) => item.id === event.target.value);
               if (list && list.id !== card.listId) act(() => moveCardTo(card.id, list.name), `Moved to ${list.name}`);
             }}
@@ -140,15 +144,19 @@ export function CardDetailView({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 id="order-pdf-heading" className="text-lg font-semibold leading-snug">Order PDF</h2>
-              <p className="text-sm text-zinc-600">Upload the Lifesaver work order. PDF files only.</p>
+              <p className="text-sm text-zinc-600">
+                {canEdit ? "Upload the Lifesaver work order. PDF files only." : "Open or download the work order PDF."}
+              </p>
             </div>
-            <UploadControl
-              label={uploading === "pdf" ? "Uploading…" : "Upload PDF"}
-              accept=".pdf,application/pdf"
-              disabled={uploading !== null}
-              tone="primary"
-              onFile={(file) => upload("pdf", file)}
-            />
+            {canEdit ? (
+              <UploadControl
+                label={uploading === "pdf" ? "Uploading…" : "Upload PDF"}
+                accept=".pdf,application/pdf"
+                disabled={uploading !== null}
+                tone="primary"
+                onFile={(file) => upload("pdf", file)}
+              />
+            ) : null}
           </div>
           <ul className="mt-4 divide-y divide-zinc-200 rounded-lg border border-zinc-200">
             {pdfs.length === 0 ? <li className="px-3 py-4 text-sm text-zinc-600">No order PDF on this card yet.</li> : null}
@@ -156,6 +164,7 @@ export function CardDetailView({
               <AttachmentRow
                 key={file.id}
                 file={file}
+                canEdit={canEdit}
                 renaming={renameId === file.id}
                 renameValue={renameValue}
                 onRenameValue={setRenameValue}
@@ -169,13 +178,15 @@ export function CardDetailView({
           </ul>
           <div className="mt-4 flex flex-col gap-3 border-t border-zinc-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
             <h3 className="text-base font-semibold text-zinc-800">Photos</h3>
-            <UploadControl
-              label={uploading === "photo" ? "Uploading…" : "Add photo"}
-              accept="image/*"
-              disabled={uploading !== null}
-              tone="outline"
-              onFile={(file) => upload("photo", file)}
-            />
+            {canEdit ? (
+              <UploadControl
+                label={uploading === "photo" ? "Uploading…" : "Add photo"}
+                accept="image/*"
+                disabled={uploading !== null}
+                tone="outline"
+                onFile={(file) => upload("photo", file)}
+              />
+            ) : null}
           </div>
           {photos.length ? (
             <ul className="mt-3 divide-y divide-zinc-200 rounded-lg border border-zinc-200">
@@ -183,6 +194,7 @@ export function CardDetailView({
                 <AttachmentRow
                   key={file.id}
                   file={file}
+                  canEdit={canEdit}
                   renaming={renameId === file.id}
                   renameValue={renameValue}
                   onRenameValue={setRenameValue}
@@ -203,9 +215,9 @@ export function CardDetailView({
         <section>
           <h2 className="mb-3 text-base font-semibold text-zinc-700">Client</h2>
           <form
-            className="grid gap-3 sm:grid-cols-2"
             onSubmit={(event) => {
               event.preventDefault();
+              if (!canEdit) return;
               const data = new FormData(event.currentTarget);
               const workOrder = String(data.get("workOrder") ?? "").trim();
               act(() =>
@@ -231,6 +243,7 @@ export function CardDetailView({
               );
             }}
           >
+            <fieldset disabled={!canEdit} className="grid gap-3 border-0 p-0 sm:grid-cols-2">
             <DarkField name="customer" label="Customer" defaultValue={card.customerName} required className="sm:col-span-2" />
             <DarkField name="phone" label="Phone" defaultValue={card.phone} />
             <DarkField name="email" label="Email" type="email" defaultValue={card.email} />
@@ -276,17 +289,21 @@ export function CardDetailView({
                 </CardLink>
               ) : null}
             </div>
-            <div className="flex gap-2 sm:col-span-2">
-              <Button type="submit">Save client info</Button>
-              <Button type="button" variant="outline" className="border-zinc-300 bg-white text-zinc-900" onClick={() => act(() => archiveCard(card.id, !card.archived), card.archived ? "Restored" : "Archived")}>
-                {card.archived ? "Unarchive" : "Archive"}
-              </Button>
-            </div>
+            {canEdit ? (
+              <div className="flex gap-2 sm:col-span-2">
+                <Button type="submit">Save client info</Button>
+                <Button type="button" variant="outline" className="border-zinc-300 bg-white text-zinc-900" onClick={() => act(() => archiveCard(card.id, !card.archived), card.archived ? "Restored" : "Archived")}>
+                  {card.archived ? "Unarchive" : "Archive"}
+                </Button>
+              </div>
+            ) : null}
+            </fieldset>
           </form>
         </section>
 
         <section id="materials">
           <h2 className="mb-3 text-lg font-semibold leading-snug">Materials</h2>
+          <fieldset disabled={!canEdit} className="min-w-0">
           <div className="mb-4 grid gap-4 sm:grid-cols-2">
             {card.fields.filter((field) => CUSTOM_FIELD_KIND[field.name] === "art" || CUSTOM_FIELD_KIND[field.name] === "quantity").map((field) => (
               <FieldControl key={field.id} field={field} onChange={(value) => act(() => changeField(card.id, field.id, value))} />
@@ -299,10 +316,11 @@ export function CardDetailView({
                 line={line}
                 onChange={(status) => act(() => changeMaterialStatus(line.id, status, card.id))}
                 onEdit={(input) => act(() => editMaterial(card.id, line.id, input))}
-                onRemove={() => act(() => removeMaterial(card.id, line.id), "Removed")}
+                onRemove={canEdit ? () => act(() => removeMaterial(card.id, line.id), "Removed") : undefined}
               />
             ))}
           </div>
+          {canEdit ? (
           <form
             className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
             onSubmit={(event) => {
@@ -320,30 +338,41 @@ export function CardDetailView({
             <Input value={vendor} onChange={(event) => setVendor(event.target.value)} placeholder="Vendor" className="h-10 border-zinc-300 bg-white" />
             <Button type="submit">Add</Button>
           </form>
+          ) : null}
+          </fieldset>
         </section>
 
         <section>
           <h2 className="mb-3 text-lg font-semibold leading-snug">Labels and people</h2>
+          <fieldset disabled={!canEdit} className="min-w-0">
           <LabelPicker
             labels={board.labels}
             selected={card.labels}
             onToggle={(labelId, on) => act(() => changeLabel(card.id, labelId), on ? "Label removed" : "Label added")}
           />
           <div className="mt-3 flex flex-wrap gap-2">
-            {board.users.map((user) => {
-              const on = card.assignees.some((person) => person.id === user.id);
-              return (
-                <Button key={user.id} type="button" variant={on ? "default" : "outline"} className={on ? "" : "border-zinc-300 bg-white text-zinc-900"} onClick={() => act(() => changeAssignee(card.id, user.id))}>
-                  {initials(user.name)} {user.name}
-                </Button>
-              );
-            })}
+            {canEdit ? (
+              board.users.map((user) => {
+                const on = card.assignees.some((person) => person.id === user.id);
+                return (
+                  <Button key={user.id} type="button" variant={on ? "default" : "outline"} className={on ? "" : "border-zinc-300 bg-white text-zinc-900"} onClick={() => act(() => changeAssignee(card.id, user.id))}>
+                    {initials(user.name)} {user.name}
+                  </Button>
+                );
+              })
+            ) : (
+              <p className="text-sm text-zinc-600">
+                {card.assignees.length ? card.assignees.map((person) => person.name).join(", ") : "No one assigned."}
+              </p>
+            )}
           </div>
+          </fieldset>
         </section>
 
         {card.checklists.map((list) => (
           <section key={list.id}>
             <h2 className="mb-3 text-lg font-semibold leading-snug">{list.title}</h2>
+            <fieldset disabled={!canEdit} className="min-w-0">
             <ul className="space-y-2">
               {list.items.map((item) => (
                 <li key={item.id} className="flex items-start gap-2">
@@ -352,16 +381,19 @@ export function CardDetailView({
                 </li>
               ))}
             </ul>
-            <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); act(() => createCheckItem(card.id, itemText)); setItemText(""); }}>
-              <Input value={itemText} onChange={(event) => setItemText(event.target.value)} placeholder="Add a step" className="h-10 border-zinc-300 bg-white" />
-              <Button type="submit" variant="outline" className="border-zinc-300 bg-white text-zinc-900">Add</Button>
-            </form>
+            {canEdit ? (
+              <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); act(() => createCheckItem(card.id, itemText)); setItemText(""); }}>
+                <Input value={itemText} onChange={(event) => setItemText(event.target.value)} placeholder="Add a step" className="h-10 border-zinc-300 bg-white" />
+                <Button type="submit" variant="outline" className="border-zinc-300 bg-white text-zinc-900">Add</Button>
+              </form>
+            ) : null}
+            </fieldset>
           </section>
         ))}
 
         <section>
           <h2 className="mb-3 text-lg font-semibold leading-snug">Notes</h2>
-          <WorkingNotes cardId={card.id} value={card.workingNotes} />
+          <WorkingNotes cardId={card.id} value={card.workingNotes} locked={!canEdit} />
           <ul className="mt-4 space-y-3">
             {card.notes.length === 0 ? <li className="text-sm text-zinc-500">No notes yet.</li> : null}
             {card.notes.map((entry) => (
@@ -446,6 +478,7 @@ function UploadControl({
 
 function AttachmentRow({
   file,
+  canEdit,
   renaming,
   renameValue,
   onRenameValue,
@@ -455,6 +488,7 @@ function AttachmentRow({
   onRemove,
 }: {
   file: AttachmentFile;
+  canEdit: boolean;
   renaming: boolean;
   renameValue: string;
   onRenameValue: (value: string) => void;
@@ -505,9 +539,12 @@ function AttachmentRow({
           <Download className="size-4" aria-hidden />
           Download
         </a>
-        <button type="button" aria-label={`Remove ${file.filename}`} className={`${action} text-red-800`} onClick={onRemove}>
-          Remove
-        </button>
+        {canEdit ? (
+          <button type="button" aria-label={`Remove ${file.filename}`} className={`${action} text-red-800`} onClick={onRemove}>
+            Remove
+          </button>
+        ) : null}
+        {canEdit ? (
         <DropdownMenu>
           <DropdownMenuTrigger aria-label={`More actions for ${file.filename}`} className="inline-flex h-11 min-h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50">
             <MoreHorizontal className="size-4" />
@@ -517,6 +554,7 @@ function AttachmentRow({
             <DropdownMenuItem onClick={onStartRename}>Rename</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        ) : null}
       </div>
     </li>
   );
@@ -565,7 +603,7 @@ function MaterialRow({
   line: MaterialView;
   onChange: (status: string) => void;
   onEdit: (input: { itemCode: string; vendor: string; kind: string }) => void;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   return (
     <div className="grid gap-2 rounded-lg border border-zinc-200 p-2 sm:grid-cols-2">
@@ -577,7 +615,9 @@ function MaterialRow({
       <select aria-label={`${kindLabel(line.kind)} status`} value={line.stockStatus} onChange={(event) => onChange(event.target.value)} className="h-10 rounded-md border border-zinc-300 bg-white px-2 text-sm sm:col-span-2">
         <StatusOptions />
       </select>
-      <Button type="button" variant="ghost" className="text-zinc-800 sm:col-span-2 sm:justify-self-start" onClick={onRemove}>Remove</Button>
+      {onRemove ? (
+        <Button type="button" variant="ghost" className="text-zinc-800 sm:col-span-2 sm:justify-self-start" onClick={onRemove}>Remove</Button>
+      ) : null}
     </div>
   );
 }
@@ -675,7 +715,7 @@ function LabelPicker({
   );
 }
 
-function WorkingNotes({ cardId, value }: { cardId: string; value: string }) {
+function WorkingNotes({ cardId, value, locked = false }: { cardId: string; value: string; locked?: boolean }) {
   const [text, setText] = useState(value);
   const [state, setState] = useState<"saved" | "saving">("saved");
   const saved = useRef(value);
@@ -687,7 +727,7 @@ function WorkingNotes({ cardId, value }: { cardId: string; value: string }) {
     }
   }, [value]);
   useEffect(() => {
-    if (text === saved.current) return;
+    if (locked || text === saved.current) return;
     dirty.current = true;
     setState("saving");
     const handle = window.setTimeout(() => {
@@ -700,11 +740,20 @@ function WorkingNotes({ cardId, value }: { cardId: string; value: string }) {
       });
     }, 700);
     return () => window.clearTimeout(handle);
-  }, [text, cardId]);
+  }, [text, cardId, locked]);
   return (
     <div className="space-y-1">
-      <Textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="What should the next person know?" aria-label="Notes" className="border-zinc-300 bg-white" />
-      <p className="text-xs text-zinc-500">{state === "saving" ? "Saving…" : "Saved"}</p>
+      <Textarea
+        value={locked ? value : text}
+        readOnly={locked}
+        onChange={(event) => {
+          if (!locked) setText(event.target.value);
+        }}
+        placeholder={locked ? "No notes" : "What should the next person know?"}
+        aria-label="Notes"
+        className="border-zinc-300 bg-white"
+      />
+      {locked ? null : <p className="text-xs text-zinc-500">{state === "saving" ? "Saving…" : "Saved"}</p>}
     </div>
   );
 }
