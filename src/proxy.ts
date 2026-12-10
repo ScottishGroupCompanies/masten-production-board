@@ -1,15 +1,16 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextMiddleware, type NextRequest } from "next/server";
 import { isMachinePath } from "@/lib/access";
-import { clerkConfigured, clerkPublishableKey, clerkSecretKey } from "@/lib/clerk-env";
+import { clerkConfigured, clerkPublishableKey } from "@/lib/clerk-env";
 
 let clerkHandler: NextMiddleware | null = null;
 
 function clerkProxy(): NextMiddleware {
   if (!clerkHandler) {
+    // Do not pass secretKey here. Clerk reads CLERK_SECRET_KEY from the environment.
+    // Passing it requires CLERK_ENCRYPTION_KEY and 500s when that key is absent.
     clerkHandler = clerkMiddleware({
       publishableKey: clerkPublishableKey(),
-      secretKey: clerkSecretKey(),
       signInUrl: "/sign-in",
       signUpUrl: "/sign-up",
     });
