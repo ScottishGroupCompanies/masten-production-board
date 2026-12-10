@@ -134,6 +134,7 @@ export function CardDetailView({
             </>
           ) : null}
         </p>
+        {card.lifesaverNote ? <p className="text-xs text-zinc-500">{card.lifesaverNote}</p> : null}
 
         <section id="order-pdf" aria-labelledby="order-pdf-heading" className="rounded-xl border border-zinc-300 bg-white p-4 shadow-sm">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

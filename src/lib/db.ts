@@ -233,6 +233,10 @@ CREATE TABLE IF NOT EXISTS cards (
   customer_record_id TEXT,
   trello_id TEXT,
   origin TEXT NOT NULL DEFAULT 'live',
+  lifesaver_status_before TEXT,
+  lifesaver_status_after TEXT,
+  lifesaver_synced_at TEXT,
+  lifesaver_synced_direction TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -314,6 +318,27 @@ CREATE INDEX IF NOT EXISTS materials_card ON material_lines(card_id, position);
 CREATE INDEX IF NOT EXISTS materials_status ON material_lines(stock_status);
 CREATE INDEX IF NOT EXISTS activity_card ON activity(card_id, created_at);
 CREATE INDEX IF NOT EXISTS notes_card ON notes(card_id, created_at);
+CREATE TABLE IF NOT EXISTS lifesaver_status_events (
+  id TEXT PRIMARY KEY,
+  card_id TEXT NOT NULL,
+  work_order_number TEXT NOT NULL,
+  direction TEXT NOT NULL,
+  from_list TEXT NOT NULL,
+  to_list TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  lifesaver_status_before TEXT,
+  lifesaver_status_after TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  processed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS lifesaver_events_pending ON lifesaver_status_events(status, created_at);
+CREATE INDEX IF NOT EXISTS lifesaver_events_wo ON lifesaver_status_events(work_order_number, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS lifesaver_events_one_pending
+  ON lifesaver_status_events(work_order_number)
+  WHERE status = 'pending';
 `;
 
 export function migrationStatements(): string[] {
@@ -352,6 +377,10 @@ export async function migrate(): Promise<void> {
   await addColumnIfMissing("cards", "auto_order_placed", "auto_order_placed INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("cards", "trello_id", "trello_id TEXT");
   await addColumnIfMissing("cards", "origin", "origin TEXT NOT NULL DEFAULT 'live'");
+  await addColumnIfMissing("cards", "lifesaver_status_before", "lifesaver_status_before TEXT");
+  await addColumnIfMissing("cards", "lifesaver_status_after", "lifesaver_status_after TEXT");
+  await addColumnIfMissing("cards", "lifesaver_synced_at", "lifesaver_synced_at TEXT");
+  await addColumnIfMissing("cards", "lifesaver_synced_direction", "lifesaver_synced_direction TEXT");
   await addColumnIfMissing("notes", "external_id", "external_id TEXT");
   await addColumnIfMissing("material_lines", "prior_status", "prior_status TEXT");
   await addColumnIfMissing("material_lines", "ordered_by", "ordered_by TEXT");

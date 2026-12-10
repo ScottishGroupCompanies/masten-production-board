@@ -276,6 +276,9 @@ describe("D1 HTTP adapter", () => {
     assert.ok(statements.length >= 15);
     assert.ok(statements.some((statement) => statement.includes("CREATE TABLE IF NOT EXISTS lists")));
     assert.ok(statements.some((statement) => statement.includes("CREATE TABLE IF NOT EXISTS cards")));
+    assert.ok(statements.some((statement) => statement.includes("CREATE TABLE IF NOT EXISTS lifesaver_status_events")));
+    const onePending = statements.find((statement) => statement.includes("lifesaver_events_one_pending"));
+    assert.ok(onePending?.includes("WHERE status = 'pending'"));
     const partial = statements.find((statement) => statement.includes("cards_wo_piece"));
     assert.ok(partial?.includes("WHERE work_order_number IS NOT NULL"));
     assert.equal(partial?.includes(";"), false);

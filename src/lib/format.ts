@@ -76,6 +76,25 @@ export function formatRecordDate(iso: string | null): string {
   }).format(value);
 }
 
+/** Shop-local stamp for the Lifesaver line, such as `12/10 3:05 PM`. */
+export function formatSyncStamp(iso: string): string {
+  const value = new Date(iso);
+  if (Number.isNaN(value.getTime())) return iso;
+  const date = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    month: "numeric",
+    day: "numeric",
+  }).format(value);
+  const time = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    hour: "numeric",
+    minute: "2-digit",
+  })
+    .format(value)
+    .replace(/[\u202f\u00a0]/g, " ");
+  return `${date} ${time}`;
+}
+
 export function formatStamp(iso: string): string {
   const value = new Date(iso);
   if (Number.isNaN(value.getTime())) return iso;

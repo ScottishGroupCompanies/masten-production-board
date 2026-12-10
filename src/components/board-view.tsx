@@ -659,6 +659,7 @@ function CardFace({
           <p className="truncate text-xs leading-snug text-zinc-600">{tileSubtitle(card)}</p>
           {card.email ? <a href={`mailto:${card.email}`} className="block truncate text-xs text-sky-800 underline" onPointerDown={(event) => event.stopPropagation()}>{card.email}</a> : null}
           {created ? <p className="text-[11px] leading-snug text-zinc-400">Added {created}</p> : null}
+          {card.lifesaverNote ? <p className="text-[11px] leading-snug text-zinc-500">{card.lifesaverNote}</p> : null}
         </div>
       </div>
       {card.labels.length ? (

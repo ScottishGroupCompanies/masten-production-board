@@ -3,6 +3,7 @@ import { groupClients, type ClientEntry, type ClientSourceCard } from "./client-
 import { discontinuedStemSet } from "./discontinued";
 import { all, get } from "./db";
 import { cardTitle, isOverdue, shopToday } from "./format";
+import { lifesaverNote } from "./lifesaver-sync";
 import { pieceForDisplay } from "./invoice-numbering";
 import { isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
 import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type MaterialView, type OrderLine } from "./board-types";
@@ -34,6 +35,8 @@ type CardRow = {
   origin?: string | null;
   list_name?: string;
   list_kind?: string;
+  lifesaver_synced_at?: string | null;
+  lifesaver_synced_direction?: string | null;
 };
 
 function asMaterial(row: {
@@ -56,7 +59,7 @@ function asMaterial(row: {
 
 export async function getBoard(): Promise<BoardData> {
   const today = shopToday();
-  const [lists, labels, users, cards, labelLinks, assignees, materials, pdfRows, covers, revisionRow, meta] = await Promise.all([
+  const [lists, labels, users, cards, labelLinks, assignees, materials, pdfRows, covers, revisionRow, meta, pendingSync] = await Promise.all([
     all<{ id: string; name: string; kind: string; position: number }>(
       "select id, name, kind, position from lists order by position",
     ),
@@ -76,6 +79,9 @@ export async function getBoard(): Promise<BoardData> {
     ),
     get<{ revision: string | null; n: number | bigint }>("select max(updated_at) as revision, count(*) as n from cards"),
     get<{ value: string }>("select value from meta where key = ?", ["board_revision"]),
+    all<{ work_order_number: string; last_error: string | null }>(
+      "select work_order_number, last_error from lifesaver_status_events where status = 'pending'",
+    ),
   ]);
   const listKind = new Map(lists.map((list) => [list.id, list.kind]));
   const labelById = new Map(labels.map((label) => [label.id, label]));
@@ -107,6 +113,8 @@ export async function getBoard(): Promise<BoardData> {
     bucket.push(asMaterial(row));
     materialsByCard.set(row.card_id, bucket);
   }
+  const pendingByWorkOrder = new Map<string, string | null>();
+  for (const event of pendingSync) pendingByWorkOrder.set(event.work_order_number, event.last_error);
   const ordersByInvoice = new Map<string, (string | null)[]>();
   for (const card of cards) {
     if (card.origin === TRELLO_ORIGIN) continue;
@@ -169,6 +177,12 @@ export async function getBoard(): Promise<BoardData> {
           coverAttachmentId: coverByCard.get(card.id) ?? null,
           hasPdf: pdfCardIds.has(card.id),
           historical,
+          lifesaverNote: lifesaverNote({
+            pending: card.work_order_number ? pendingByWorkOrder.has(card.work_order_number) : false,
+            pendingError: card.work_order_number ? (pendingByWorkOrder.get(card.work_order_number) ?? null) : null,
+            syncedDirection: card.lifesaver_synced_direction ?? null,
+            syncedAt: card.lifesaver_synced_at ?? null,
+          }),
         } satisfies BoardCard;
       })
       .sort((a, b) => a.position - b.position),
