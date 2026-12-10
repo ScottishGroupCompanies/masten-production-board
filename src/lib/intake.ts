@@ -168,6 +168,7 @@ function toInput(body: OrderBody, piece: ReturnType<typeof piecesOf>[number], ex
     listName: body.list,
     forceList: existing ? Boolean(body.forceList) : true,
     ensureDefaults: true,
+    claimLive: true,
   };
 }
 

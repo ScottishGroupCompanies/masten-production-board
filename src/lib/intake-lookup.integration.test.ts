@@ -69,13 +69,25 @@ test("sqlite intake reads return active mats and filter orders", async () => {
     workOrder: string;
     invoice: string;
     size: string;
+    origin?: string;
   }) {
     await run(
       `insert into cards (
          id, list_id, position, archived, customer_name, work_order_number, invoice_number,
-         piece_index, piece_count, size, created_at, updated_at
-       ) values (?, ?, 0, ?, ?, ?, ?, 1, 1, ?, ?, ?)`,
-      [input.id, input.listId, input.archived, input.customer, input.workOrder, input.invoice, input.size, now, now],
+         piece_index, piece_count, size, origin, created_at, updated_at
+       ) values (?, ?, 0, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)`,
+      [
+        input.id,
+        input.listId,
+        input.archived,
+        input.customer,
+        input.workOrder,
+        input.invoice,
+        input.size,
+        input.origin ?? "live",
+        now,
+        now,
+      ],
     );
   }
   async function insertMat(id: string, cardId: string, position: number, kind: string, code: string, status: string) {
@@ -105,17 +117,19 @@ test("sqlite intake reads return active mats and filter orders", async () => {
     workOrder: "10001",
     invoice: "10001",
     size: "8x10",
+    origin: "trello",
   });
   await insertMat("mat-done", "card-done", 0, "top_mat", "C9631", "here");
 
   await insertCard({
     id: "card-ready",
     listId: ready.id,
-    archived: 0,
+    archived: 1,
     customer: "Ready Customer",
     workOrder: "10002",
     invoice: "10002",
     size: "8x10",
+    origin: "trello",
   });
   await insertMat("mat-ready", "card-ready", 0, "top_mat", "B8471", "in_stock");
 
@@ -127,6 +141,7 @@ test("sqlite intake reads return active mats and filter orders", async () => {
     workOrder: "10003",
     invoice: "10003",
     size: "11x14",
+    origin: "trello",
   });
   await insertMat("mat-archived", "card-archived", 0, "top_mat", "B8471D", "in_stock");
 
@@ -141,7 +156,19 @@ test("sqlite intake reads return active mats and filter orders", async () => {
   });
   await insertMat("mat-template", "card-template", 0, "second_mat", "C9631", "in_stock");
 
-  const mats = await readMatsInUse("http://127.0.0.1:4471/api/intake/materials/in-use?codes=C9631,B8471");
+  await insertCard({
+    id: "card-open-history",
+    listId: matting.id,
+    archived: 0,
+    customer: "Open History",
+    workOrder: "10005",
+    invoice: "10005",
+    size: "12x16",
+    origin: "trello",
+  });
+  await insertMat("mat-open-history", "card-open-history", 0, "top_mat", "H2200", "in_stock");
+
+  const mats = await readMatsInUse("http://127.0.0.1:4471/api/intake/materials/in-use?codes=C9631,B8471,H2200");
   assert.equal(mats.codes[0]?.inUse, true);
   assert.deepEqual(
     mats.codes[0]?.cards.map((card) => card.workOrderNumber),
@@ -157,13 +184,18 @@ test("sqlite intake reads return active mats and filter orders", async () => {
   assert.equal(mats.codes[0]?.cards[0]?.materials[0]?.status, "In Stock");
   assert.equal(mats.codes[0]?.cards[0]?.materials[0]?.size, "32x40");
   assert.equal(mats.codes[1]?.inUse, false);
+  assert.equal(mats.codes[2]?.inUse, true);
+  assert.deepEqual(
+    mats.codes[2]?.cards.map((card) => card.workOrderNumber),
+    ["10005"],
+  );
 
   const openMatting = await readOrderList("http://127.0.0.1:4471/api/intake/orders?list=matting&active=true");
   assert.equal(openMatting.list, "Matting");
   assert.equal(openMatting.active, true);
   assert.deepEqual(
-    openMatting.orders.map((order) => order.workOrderNumber),
-    ["26530"],
+    openMatting.orders.map((order) => order.workOrderNumber).sort(),
+    ["10005", "26530"],
   );
 
   const completedOnly = await readOrderList("http://127.0.0.1:4471/api/intake/orders?list=completed&active=true");

@@ -54,6 +54,28 @@ export function formatAdded(iso: string, now = new Date()): string {
   }).format(new Date(iso));
 }
 
+export function formatRecordDate(iso: string | null): string {
+  if (!iso) return "—";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const [year, month, day] = iso.split("-").map(Number);
+    if (!year || !month || !day) return iso;
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(year, month - 1, day)));
+  }
+  const value = new Date(iso);
+  if (Number.isNaN(value.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "America/Denver",
+  }).format(value);
+}
+
 export function formatStamp(iso: string): string {
   const value = new Date(iso);
   if (Number.isNaN(value.getTime())) return iso;
