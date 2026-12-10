@@ -4,6 +4,15 @@ export const REDO_LIST_NAME = "Re-do's";
 export const COMPLETED_LIST_NAME = "Completed 🎊";
 
 /**
+ * A card the shop is still working. Completed 🎊 and Ready to be Archived are
+ * list kind `done`. Utility columns are not work orders. The archived flag
+ * removes a card even when it still sits in a production list.
+ */
+export function isActiveWorkOrder(listKind: string, archived: boolean): boolean {
+  return !archived && listKind === "production";
+}
+
+/**
  * Columns David asked to remove, matched loosely so production names line up
  * with the short names in his notes.
  *

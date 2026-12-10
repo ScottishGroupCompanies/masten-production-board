@@ -11,14 +11,26 @@ import liveBoard from "./live-board.json";
 
 export type ListKind = "utility" | "production" | "done";
 
-const UTILITY_LISTS = new Set([
+/**
+ * Not shop work. Kind `utility`. Text Messages and Estimates/Quotes are retired
+ * names kept here so an old database still classifies them the same way.
+ */
+export const UTILITY_LIST_NAMES = [
   "Text Messages",
   "Estimates/Quotes",
   "Master Customer List",
   "Sales Leads",
   "Templates",
-]);
-const DONE_LISTS = new Set(["Completed 🎊", "Ready to be Archived"]);
+] as const;
+
+/**
+ * Finished work. Kind `done`. The card's archived flag is separate: a card can
+ * be archived while it still sits in a production list.
+ */
+export const DONE_LIST_NAMES = ["Completed 🎊", "Ready to be Archived"] as const;
+
+const UTILITY_LISTS = new Set<string>(UTILITY_LIST_NAMES);
+const DONE_LISTS = new Set<string>(DONE_LIST_NAMES);
 
 export const LISTS: { name: string; kind: ListKind }[] = liveBoard.lists.map((name) => ({
   name,
