@@ -9,7 +9,7 @@ async function main() {
   } else {
     console.log(`Loaded ${result.inserted} demo cards.`);
   }
-  console.log("Demo staff use the same password as ADMIN_PASSWORD.");
+  console.log("Demo people are on the allowlist with full access. They sign in with Clerk using these emails.");
   console.log("avery.chen@masten.test, jordan.hale@masten.test, priya.nandakumar@masten.test, luis.ortega@masten.test");
 }
 

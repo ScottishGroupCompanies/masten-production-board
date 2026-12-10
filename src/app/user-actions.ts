@@ -1,17 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect, unstable_rethrow } from "next/navigation";
-import { requireAdmin, requireUser } from "@/lib/auth";
+import { unstable_rethrow } from "next/navigation";
+import { requireAdmin } from "@/lib/auth";
 import { ensureDatabase } from "@/lib/seed";
-import { clearSession, setSession } from "@/lib/session";
+import { serverRoleForEmail } from "@/lib/allowlist";
+import { get } from "@/lib/db";
 import {
   AccountError,
-  changeOwnPassword,
-  createManagedUser,
+  addAllowlistUser,
   parseRole,
   removeManagedUser,
-  resetManagedPassword,
+  renameAllowlistUser,
   setManagedRole,
 } from "@/lib/users";
 
@@ -34,15 +34,25 @@ export async function addUser(_prev: UserActionResult | null, formData: FormData
   try {
     await ensureDatabase();
     await requireAdmin();
-    await createManagedUser({
+    await addAllowlistUser({
       name: String(formData.get("name") ?? ""),
       email: String(formData.get("email") ?? ""),
-      role: String(formData.get("role") ?? ""),
-      password: String(formData.get("password") ?? ""),
-      confirm: String(formData.get("confirm") ?? ""),
+      role: String(formData.get("role") ?? "admin"),
     });
     refreshBoard();
-    return { ok: true, message: "User added." };
+    return { ok: true, message: "Added to the list." };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function renameUser(_prev: UserActionResult | null, formData: FormData): Promise<UserActionResult> {
+  try {
+    await ensureDatabase();
+    await requireAdmin();
+    await renameAllowlistUser(String(formData.get("userId") ?? ""), String(formData.get("name") ?? ""));
+    refreshBoard();
+    return { ok: true, message: "Name saved." };
   } catch (error) {
     return failure(error);
   }
@@ -51,33 +61,17 @@ export async function addUser(_prev: UserActionResult | null, formData: FormData
 export async function setUserRole(_prev: UserActionResult | null, formData: FormData): Promise<UserActionResult> {
   try {
     await ensureDatabase();
-    const actor = await requireAdmin();
+    await requireAdmin();
     const userId = String(formData.get("userId") ?? "");
     const role = parseRole(String(formData.get("role") ?? ""));
-    if (!role) return { ok: false, error: "Choose admin or staff." };
+    if (!role) return { ok: false, error: "Choose full access or marketing." };
+    const row = await get<{ email: string }>("select email from users where id = ?", [userId]);
+    if (row && serverRoleForEmail(row.email)) {
+      return { ok: false, error: "That role is set by the server allowlist." };
+    }
     await setManagedRole(userId, role);
     refreshBoard();
-    if (actor.id === userId && role !== actor.role) {
-      await setSession({ uid: actor.id, name: actor.name, role });
-      if (role !== "admin") redirect("/");
-    }
     return { ok: true, message: "Role saved." };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-export async function resetUserPassword(_prev: UserActionResult | null, formData: FormData): Promise<UserActionResult> {
-  try {
-    await ensureDatabase();
-    await requireAdmin();
-    await resetManagedPassword(
-      String(formData.get("userId") ?? ""),
-      String(formData.get("password") ?? ""),
-      String(formData.get("confirm") ?? ""),
-    );
-    refreshBoard();
-    return { ok: true, message: "Password reset." };
   } catch (error) {
     return failure(error);
   }
@@ -86,32 +80,15 @@ export async function resetUserPassword(_prev: UserActionResult | null, formData
 export async function removeUser(_prev: UserActionResult | null, formData: FormData): Promise<UserActionResult> {
   try {
     await ensureDatabase();
-    const actor = await requireAdmin();
+    await requireAdmin();
     const userId = String(formData.get("userId") ?? "");
+    const row = await get<{ email: string }>("select email from users where id = ?", [userId]);
+    if (row && serverRoleForEmail(row.email)) {
+      return { ok: false, error: "That email is on the server allowlist and can't be removed here." };
+    }
     await removeManagedUser(userId);
     refreshBoard();
-    if (actor.id === userId) {
-      await clearSession();
-      redirect("/login");
-    }
-    return { ok: true, message: "User removed." };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-export async function changePassword(_prev: UserActionResult | null, formData: FormData): Promise<UserActionResult> {
-  try {
-    await ensureDatabase();
-    const user = await requireUser();
-    await changeOwnPassword(
-      user.id,
-      String(formData.get("current") ?? ""),
-      String(formData.get("password") ?? ""),
-      String(formData.get("confirm") ?? ""),
-    );
-    revalidatePath("/account");
-    return { ok: true, message: "Password saved." };
+    return { ok: true, message: "Removed from the list." };
   } catch (error) {
     return failure(error);
   }

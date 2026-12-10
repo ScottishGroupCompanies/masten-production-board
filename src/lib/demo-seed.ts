@@ -1,7 +1,7 @@
 import { CUSTOM_FIELDS, LABELS, LISTS, slugId, type MaterialKind, type StockStatus } from "@/data/board-schema";
-import { BOT_NAME, adminCredentials, isRemoteDatabase } from "./config";
+import { BOT_NAME, isRemoteDatabase } from "./config";
 import { all, transaction } from "./db";
-import { hashPassword } from "./password";
+import { RETIRED_PASSWORD_HASH } from "./users";
 import { artSvg, simplePdf } from "./pdf";
 import { saveUpload } from "./storage";
 
@@ -723,13 +723,12 @@ export async function seedDemo(): Promise<{ inserted: number; skipped: boolean }
   const pending = CARDS.filter((card) => !present.has(card.id));
   if (pending.length === 0) return { inserted: 0, skipped: true };
 
-  const passwordHash = hashPassword(adminCredentials().password);
   const now = "2026-11-18T15:00:00.000Z";
   const users = [
-    { id: AVERY, email: "avery.chen@masten.test", name: "Avery Chen", role: "staff" },
-    { id: JORDAN, email: "jordan.hale@masten.test", name: "Jordan Hale", role: "staff" },
-    { id: PRIYA, email: "priya.nandakumar@masten.test", name: "Priya Nandakumar", role: "staff" },
-    { id: LUIS, email: "luis.ortega@masten.test", name: "Luis Ortega", role: "staff" },
+    { id: AVERY, email: "avery.chen@masten.test", name: "Avery Chen", role: "admin" },
+    { id: JORDAN, email: "jordan.hale@masten.test", name: "Jordan Hale", role: "admin" },
+    { id: PRIYA, email: "priya.nandakumar@masten.test", name: "Priya Nandakumar", role: "admin" },
+    { id: LUIS, email: "luis.ortega@masten.test", name: "Luis Ortega", role: "admin" },
   ];
 
   const listIds = new Map(LISTS.map((list) => [list.name, slugId("list", list.name)]));
@@ -775,7 +774,7 @@ export async function seedDemo(): Promise<{ inserted: number; skipped: boolean }
         `insert into users (id, email, name, password_hash, role, created_at)
          select ?, ?, ?, ?, ?, ?
          where not exists (select 1 from users where email = ? or id = ?)`,
-        [user.id, user.email, user.name, passwordHash, user.role, now, user.email, user.id],
+        [user.id, user.email, user.name, RETIRED_PASSWORD_HASH, user.role, now, user.email, user.id],
       );
     }
 

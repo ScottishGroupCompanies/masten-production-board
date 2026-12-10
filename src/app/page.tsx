@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/app-shell";
 import { BoardClient } from "@/components/board-client";
+import { canEditBoard } from "@/lib/access";
 import { requireUser } from "@/lib/auth";
 import { getBoard } from "@/lib/queries";
 import { ensureDatabase } from "@/lib/seed";
@@ -9,7 +10,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const [user, data, params] = await Promise.all([requireUser(), getBoard(), searchParams]);
   return (
     <AppShell user={user} active="board">
-      <BoardClient data={data} userId={user.id} initialCardId={params.card ?? null} />
+      <BoardClient data={data} userId={user.id} canEdit={canEditBoard(user.role)} initialCardId={params.card ?? null} />
     </AppShell>
   );
 }

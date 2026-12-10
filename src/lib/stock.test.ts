@@ -287,9 +287,10 @@ describe("order placed move", () => {
 });
 
 describe("board access", () => {
-  test("staff can edit the board and cannot open discontinued mats", () => {
-    assert.equal(canEditBoard("staff"), true);
+  test("full access can edit the board and marketing cannot", () => {
     assert.equal(canEditBoard("admin"), true);
+    assert.equal(canEditBoard("marketing"), false);
+    assert.equal(canEditBoard("staff"), false);
     assert.equal(canEditBoard("guest"), false);
     assert.equal(isDiscontinuedPath("/discontinued"), true);
     assert.equal(isDiscontinuedPath("/discontinued/new"), true);

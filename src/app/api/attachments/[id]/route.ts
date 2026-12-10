@@ -1,12 +1,10 @@
-import { getSession } from "@/lib/session";
+import { requireApiUser } from "@/lib/auth";
 import { getAttachment } from "@/lib/queries";
 import { readUpload } from "@/lib/storage";
-import { ensureDatabase } from "@/lib/seed";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
-  const session = await getSession();
-  if (!session) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  await ensureDatabase();
+  const user = await requireApiUser();
+  if (user instanceof Response) return user;
   const { id } = await context.params;
   const file = await getAttachment(id);
   if (!file) return Response.json({ error: "Not found" }, { status: 404 });
