@@ -3,7 +3,9 @@ import { discontinuedStemSet } from "./discontinued";
 import { all, get } from "./db";
 import { cardTitle, isOverdue, shopToday } from "./format";
 import { pieceForDisplay } from "./invoice-numbering";
-import { isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
+import type { MatUseRow } from "./mat-in-use";
+import { orderListWhere } from "./order-list";
+import { MAT_KINDS, isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
 import type { BoardCard, BoardData, CardDetail, MaterialView, OrderLine } from "./board-types";
 
 type CardRow = {
@@ -443,4 +445,114 @@ export async function piecesForWorkOrder(workOrder: string) {
     "select id, piece_index, list_id from cards where work_order_number = ? order by piece_index",
     [workOrder],
   );
+}
+
+export async function boardLists() {
+  return all<{ id: string; name: string; kind: string; position: number }>(
+    "select id, name, kind, position from lists order by position",
+  );
+}
+
+function optionalInt(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** Mat lines on open production cards, in board order. Done, utility, and archived cards are omitted. */
+export async function activeMatUseRows(): Promise<MatUseRow[]> {
+  const kinds = [...MAT_KINDS];
+  const rows = await all<{
+    kind: string;
+    item_code: string;
+    stock_status: string;
+    card_id: string;
+    customer_name: string;
+    work_order_number: string | null;
+    invoice_number: string | null;
+    piece_index: number | null;
+    piece_count: number | null;
+    size: string;
+    archived: number;
+    list_name: string;
+    list_kind: string;
+  }>(
+    `select material_lines.kind, material_lines.item_code, material_lines.stock_status,
+            cards.id as card_id, cards.customer_name, cards.work_order_number, cards.invoice_number,
+            cards.piece_index, cards.piece_count, cards.size, cards.archived,
+            lists.name as list_name, lists.kind as list_kind
+     from material_lines
+     join cards on cards.id = material_lines.card_id
+     join lists on lists.id = cards.list_id
+     where cards.archived = 0
+       and lists.kind = 'production'
+       and material_lines.kind in (${kinds.map(() => "?").join(", ")})
+     order by lists.position, cards.position, material_lines.position`,
+    kinds,
+  );
+  return rows.map((row) => ({
+    kind: row.kind,
+    itemCode: row.item_code,
+    stockStatus: row.stock_status,
+    cardId: row.card_id,
+    customerName: row.customer_name,
+    workOrderNumber: row.work_order_number,
+    invoiceNumber: row.invoice_number,
+    pieceIndex: optionalInt(row.piece_index),
+    pieceCount: optionalInt(row.piece_count),
+    finishedSize: row.size,
+    listName: row.list_name,
+    listKind: row.list_kind,
+    archived: Number(row.archived) === 1,
+  }));
+}
+
+export type IntakeOrderSummary = {
+  cardId: string;
+  workOrderNumber: string | null;
+  invoiceNumber: string | null;
+  customerName: string;
+  list: string;
+  listKind: string;
+  archived: boolean;
+  finishedSize: string;
+  pieceIndex: number | null;
+  pieceCount: number | null;
+};
+
+export async function listWorkOrders(filter: { listId: string | null; active: boolean | null }): Promise<IntakeOrderSummary[]> {
+  const where = orderListWhere(filter);
+  const rows = await all<{
+    id: string;
+    work_order_number: string | null;
+    invoice_number: string | null;
+    customer_name: string;
+    archived: number;
+    size: string;
+    piece_index: number | null;
+    piece_count: number | null;
+    list_name: string;
+    list_kind: string;
+  }>(
+    `select cards.id, cards.work_order_number, cards.invoice_number, cards.customer_name,
+            cards.archived, cards.size, cards.piece_index, cards.piece_count,
+            lists.name as list_name, lists.kind as list_kind
+     from cards
+     join lists on lists.id = cards.list_id
+     ${where.clause}
+     order by lists.position, cards.position`,
+    where.params,
+  );
+  return rows.map((row) => ({
+    cardId: row.id,
+    workOrderNumber: row.work_order_number,
+    invoiceNumber: row.invoice_number,
+    customerName: row.customer_name,
+    list: row.list_name,
+    listKind: row.list_kind,
+    archived: Number(row.archived) === 1,
+    finishedSize: row.size,
+    pieceIndex: optionalInt(row.piece_index),
+    pieceCount: optionalInt(row.piece_count),
+  }));
 }
