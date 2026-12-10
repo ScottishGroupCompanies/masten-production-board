@@ -274,6 +274,51 @@ curl -s http://127.0.0.1:4471/api/intake/orders/12345 \
   -H "Authorization: Bearer dev-masten-intake-key"
 ```
 
+### Import Trello history
+
+`POST /api/intake/history` loads cards that were migrated off the old Trello board, including completed and archived ones. It uses the same bearer token as the other intake routes. It does not move cards, check stock, or send notifications. Sending the same Trello card id again updates that imported card and does not create a second one. If live intake already created a card for that work order, the import leaves the live card in place and only fills blank history (description, phone, email, labels, checklists, comments, and files that are not already attached).
+
+List names are matched to the current columns, including `Jersey Re-Do's` → Re-do's and `Completed` → Completed 🎊. A list that no longer exists, including the six retired columns, is filed under Ready to be Archived and marked archived. No new columns are created.
+
+Titles in the form `Customer W.O.##### Inv.###### (n/m) size phone` fill the customer, work order, invoice, piece, size, and phone. `Inv.#` and `(n of m)` are accepted too. Explicit fields override the title.
+
+Set `dryRun` to `true`, or add `?dryRun=1`, to report what would be created, updated, merged, or skipped without writing. Send at most 100 cards per request and repeat the call for the next batch.
+
+Attachments take a public `url`, a `contentBase64` payload, or a multipart upload. PDFs are stored the same way as order PDFs. For a file upload, post `multipart/form-data` with a `payload` field holding the JSON and a file field named by `attachments[].fileField`.
+
+```bash
+curl -s -X POST http://127.0.0.1:4471/api/intake/history?dryRun=1 \
+  -H "Authorization: Bearer dev-masten-intake-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "dryRun": true,
+    "cards": [
+      {
+        "trelloId": "5f2c1a9e8b7d6c001234abcd",
+        "title": "Elena Vasquez W.O.18440 Inv.21088 (1/2) 16x20 303-555-0148",
+        "list": "Completed",
+        "closed": true,
+        "createdAt": "2024-03-02T15:04:00.000Z",
+        "lastActivityAt": "2024-06-11T18:22:00.000Z",
+        "description": "Graphite study of a cottonwood. Museum glass.",
+        "email": "elena@example.com",
+        "labels": ["VIP", "Completed"],
+        "checklists": [
+          { "title": "Shop", "items": [{ "text": "Join frame", "checked": true }] }
+        ],
+        "comments": [
+          { "id": "comment-1", "author": "Reed", "body": "Called the client.", "createdAt": "2024-03-04T12:00:00.000Z" }
+        ],
+        "attachments": [
+          { "filename": "21088.pdf", "url": "https://example.com/21088.pdf", "mimeType": "application/pdf" }
+        ]
+      }
+    ]
+  }'
+```
+
+Drop `dryRun` (and the query string) to write the cards. A second identical call reports `updated` instead of `created`.
+
 Delete every piece of a work order, including its files:
 
 ```bash
@@ -313,6 +358,8 @@ The board scrolls sideways across the lists. On a phone, a touch drag starts onl
 A circle by the customer name moves that card to Completed. Clicking a card opens it over the board. Closing it leaves the board where it was. `/cards/<id>` still opens the card on its own page.
 
 Each tile shows the cover photo, the date the card was added, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Every signed-in person, staff included, can view, edit, and move every card. Only Users and Discontinued mats are admin-only.
+
+**Clients** lists one row per customer. The same name, ignoring case and punctuation, is one client. Each row shows phone and email, then every order newest first: work order, invoice, description, dates, and status, including completed cards and cards imported from Trello. Search matches the name or the phone. A new intake card or a historical import shows up on the next refresh.
 
 **To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark ordered sets that line to Order Placed and records who clicked and when. Undo order restores the status it had before that click. When every material on a card in **New Work Orders** is Order Placed, Backorder, In Stock, Here (or another in-shop status), or is glass or foam, the card moves to **Order(s) Placed** and a note says why. To Order, Pending, and Discontinued – not in stock, needs attention keep it from moving. If that auto-move is undone by one of those statuses, the card returns to New Work Orders. Cards already past Order(s) Placed are left where they are. The same check runs after an intake material update or a stock check.
 
