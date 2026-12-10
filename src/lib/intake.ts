@@ -11,6 +11,7 @@ import { foldFilletInputs, isFilletKind, type LooseFillet } from "./fillets";
 import { applyStockCheck } from "./stock-sync";
 import { removeUpload } from "./storage";
 import { applyInvoiceNumbering, matchWorkOrderPiece, pieceForDisplay } from "./invoice-numbering";
+import { deletePendingLifesaverEvents } from "./lifesaver-sync";
 import { addNote, attachFile, createWorkCard, moveCard, setMaterialLines, updateWorkCard } from "./writes";
 
 const actor = { name: BOT_NAME, userId: null as string | null };
@@ -265,6 +266,7 @@ export async function deleteOrder(workOrder: string) {
       await tx.run("delete from card_field_values where card_id = ?", [piece.id]);
       await tx.run("delete from card_labels where card_id = ?", [piece.id]);
       await tx.run("delete from card_assignees where card_id = ?", [piece.id]);
+      await deletePendingLifesaverEvents(tx, piece.id, workOrder);
       await tx.run("delete from cards where id = ?", [piece.id]);
     }
     for (const invoice of invoices) await applyInvoiceNumbering(tx, invoice.invoice_number);

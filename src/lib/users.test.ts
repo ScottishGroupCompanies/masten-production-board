@@ -98,6 +98,9 @@ describe("machine routes", () => {
     assert.equal(isMachinePath("/api/intake/orders"), true);
     assert.equal(isMachinePath("/api/intake/materials/in-use"), true);
     assert.equal(isMachinePath("/api/intake/history"), true);
+    assert.equal(isMachinePath("/api/intake/status-sync/pending"), true);
+    assert.equal(isMachinePath("/api/intake/status-sync/ack"), true);
+    assert.equal(isMachinePath("/api/intake/status-sync/history"), true);
     assert.equal(isMachinePath("/api/webhooks/clerk"), true);
     assert.equal(isMachinePath("/api/cron/daily"), true);
     assert.equal(isMachinePath("/api/board/revision"), false);

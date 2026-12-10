@@ -427,6 +427,118 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/history?dryRun=1 \
 
 Drop `dryRun` (and the query string) to write the cards. A second identical call reports `updated` instead of `created`.
 
+### Lifesaver status sync
+
+Moving a card into **Completed 🎊** (drag, the list menu, or any intake move) queues one pending event for that work order. Moving it out of Completed queues `{ "direction": "reverted", "toList": "<column>" }` so an outside automation can put Lifesaver back to the status it had before. A card with no work order number never queues an event. `POST /api/intake/history` never queues one either, including when it creates or relocates a completed card. This feed does not email, text, or write a customer note.
+
+Rapid moves collapse. If a pending event already exists for that work order, it is replaced with the latest column. If that latest state is the same as the last successful sync, the pending event is deleted. A completion that is undone before it is acknowledged is dropped, because Lifesaver was never changed. One work order has at most one pending event. The oldest pending event is first.
+
+`lastSyncedLifesaverStatus` is the Lifesaver status already stored for that work order. On a `reverted` event it is the `lifesaverStatusBefore` saved when completion was acknowledged (the status to restore). On a `completed` event it is the `lifesaverStatusAfter` from the last acknowledgement, or null when Lifesaver has not been synced. Send both statuses on a successful completion ack so a later revert still knows the previous status.
+
+A card shows one short line: `Lifesaver: pending`, `Lifesaver: failed: <error>`, or `Lifesaver: Completed ✓ (synced 12/10 3:05 PM)` after a successful completion sync. The time is America/Denver.
+
+```bash
+curl -s http://127.0.0.1:4471/api/intake/status-sync/pending \
+  -H "Authorization: Bearer dev-masten-intake-key"
+```
+
+```json
+{
+  "events": [
+    {
+      "id": "8f0c2d1a-7b3e-4c9a-9d11-2a6e5b0c4f18",
+      "cardId": "3847a0ac-0023-40c1-b048-e55310695091",
+      "workOrderNumber": "26522",
+      "invoiceNumber": "20242",
+      "customerName": "Lifesaver Test",
+      "direction": "completed",
+      "fromList": "Matting",
+      "toList": "Completed 🎊",
+      "createdAt": "2026-12-10T22:05:00.000Z",
+      "lastSyncedLifesaverStatus": null
+    }
+  ]
+}
+```
+
+Acknowledge each event. `ok: true` marks it done and stores the Lifesaver statuses on every card for that work order. `ok: false` leaves it pending, adds one to `attempts`, and stores `error`. Acknowledging an event that is already done changes nothing. An unknown id is reported as `missing` and the rest of the batch still runs.
+
+```bash
+curl -s -X POST http://127.0.0.1:4471/api/intake/status-sync/ack \
+  -H "Authorization: Bearer dev-masten-intake-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "results": [
+      {
+        "id": "8f0c2d1a-7b3e-4c9a-9d11-2a6e5b0c4f18",
+        "ok": true,
+        "lifesaverStatusBefore": "In Production",
+        "lifesaverStatusAfter": "Completed"
+      }
+    ]
+  }'
+```
+
+```json
+{
+  "results": [
+    { "id": "8f0c2d1a-7b3e-4c9a-9d11-2a6e5b0c4f18", "status": "done", "attempts": 0, "error": null }
+  ]
+}
+```
+
+A failed attempt looks like this:
+
+```bash
+curl -s -X POST http://127.0.0.1:4471/api/intake/status-sync/ack \
+  -H "Authorization: Bearer dev-masten-intake-key" \
+  -H "Content-Type: application/json" \
+  -d '{"results":[{"id":"8f0c2d1a-7b3e-4c9a-9d11-2a6e5b0c4f18","ok":false,"error":"Lifesaver timed out"}]}'
+```
+
+```json
+{
+  "results": [
+    { "id": "8f0c2d1a-7b3e-4c9a-9d11-2a6e5b0c4f18", "status": "pending", "attempts": 1, "error": "Lifesaver timed out" }
+  ]
+}
+```
+
+Audit one work order, oldest first, including finished events:
+
+```bash
+curl -s "http://127.0.0.1:4471/api/intake/status-sync/history?wo=26522" \
+  -H "Authorization: Bearer dev-masten-intake-key"
+```
+
+```json
+{
+  "workOrderNumber": "26522",
+  "events": [
+    {
+      "id": "8f0c2d1a-7b3e-4c9a-9d11-2a6e5b0c4f18",
+      "cardId": "3847a0ac-0023-40c1-b048-e55310695091",
+      "workOrderNumber": "26522",
+      "invoiceNumber": "20242",
+      "customerName": "Lifesaver Test",
+      "direction": "completed",
+      "fromList": "Matting",
+      "toList": "Completed 🎊",
+      "createdAt": "2026-12-10T22:05:00.000Z",
+      "lastSyncedLifesaverStatus": "Completed",
+      "status": "done",
+      "attempts": 0,
+      "error": null,
+      "processedAt": "2026-12-10T22:06:00.000Z",
+      "lifesaverStatusBefore": "In Production",
+      "lifesaverStatusAfter": "Completed"
+    }
+  ]
+}
+```
+
+`X-API-Key` works in place of the bearer token, same as the other intake routes.
+
 Delete every piece of a work order, including its files:
 
 ```bash
@@ -450,7 +562,8 @@ SQLite. Development uses a local file. Production uses Cloudflare D1. A Turso li
 - `lists` — the shop columns, in `position` order. `kind` is `production`, `done`, or `utility`. `done` is Completed 🎊 and Ready to be Archived. A card is an active work order when `archived` is 0 and its list kind is `production`. Utility columns (Master Customer List, Sales Leads, Templates) are not work orders. Archiving a card takes it out of active work even when the card stays in a production column. To order only looks at open production cards, and it skips glass, foam, and discontinued mats.
 - `labels` — name and color.
 - `custom_fields` and `custom_field_options` — the 15 dropdowns.
-- `cards` — one row per piece. Unique on (`work_order_number`, `piece_index`) when a work order is set. `piece_index` and `piece_count` are the work order's place on its invoice (N of M distinct work orders) when that work order has one card. Holds customer, phone, email, invoice, dimensions (`size`), due date, start date, working notes, and the description sections. Connected Orders on the card are the other work orders that share the invoice number.
+- `cards` — one row per piece. Unique on (`work_order_number`, `piece_index`) when a work order is set. `piece_index` and `piece_count` are the work order's place on its invoice (N of M distinct work orders) when that work order has one card. Holds customer, phone, email, invoice, dimensions (`size`), due date, start date, working notes, and the description sections. Connected Orders on the card are the other work orders that share the invoice number. `lifesaver_status_before`, `lifesaver_status_after`, `lifesaver_synced_at`, and `lifesaver_synced_direction` remember the last successful Lifesaver sync for that work order.
+- `lifesaver_status_events` — pending and finished Lifesaver sync events. At most one `pending` row per work order. The intake status-sync routes read and acknowledge these rows. They do not notify the customer.
 - `card_labels`, `card_assignees`, `card_field_values` — labels, people, and dropdown values.
 - `material_lines` — kind, item code, vendor, and stock status.
 - `discontinued_mats` — mat codes that can only come from stock on hand. Editable by admins and by the intake API.
@@ -465,7 +578,7 @@ The board scrolls sideways across the lists. On a phone, a touch drag starts onl
 
 A circle by the customer name moves that card to Completed. Clicking a card opens it over the board. Closing it leaves the board where it was. `/cards/<id>` still opens the card on its own page.
 
-Each tile shows the cover photo, the date the card was added, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Full access can view, edit, and move every card, and can open Users and Discontinued mats. Marketing can browse every list and card, open details, and view or download pictures and attachments. Marketing cannot drag, edit, change a status, mark ordered, upload, delete, comment, or manage users.
+Each tile shows the cover photo, the date the card was added, a Lifesaver sync line when one is pending, failed, or completed, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Full access can view, edit, and move every card, and can open Users and Discontinued mats. Marketing can browse every list and card, open details, and view or download pictures and attachments. Marketing cannot drag, edit, change a status, mark ordered, upload, delete, comment, or manage users.
 
 **Clients** lists one row per customer. The same name, ignoring case and punctuation, is one client. Each row shows phone and email, then every order newest first: work order, invoice, description, dates, and status, including completed cards and cards imported from Trello. Search matches the name or the phone. A new intake card or a historical import shows up on the next refresh.
 
@@ -479,4 +592,4 @@ Full access can do everything an admin could do before, including Clients, Users
 
 The same environment variable names work on Vercel and on Cloudflare. `@clerk/nextjs` is used with `ClerkProvider`, `clerkMiddleware` in `src/proxy.ts`, and `await auth()`. Clerk reads `CLERK_SECRET_KEY` from the environment. Passing that secret into `clerkMiddleware` requires `CLERK_ENCRYPTION_KEY` and fails without it, so this app does not pass it. Next.js 16 names that file `proxy.ts`. OpenNext on Cloudflare still looks for `middleware.ts` in some releases; when the app moves, confirm the adapter runs `proxy.ts`, or re-export the same handler from `middleware.ts` if it does not. `currentUser()` calls Clerk's Backend API, so the Worker needs outbound HTTPS to Clerk. Do not put real email addresses in the repository.
 
-`/api/intake` still uses `INTAKE_API_KEY` and does not use Clerk. Password login and the password page are retired. The old rows and password hashes are still in the database.
+`/api/intake` still uses `INTAKE_API_KEY` (`Authorization: Bearer` or `X-API-Key`) and does not use Clerk. That includes history import, mat-in-use, the order list, and Lifesaver status sync (`/api/intake/status-sync/pending`, `/ack`, and `/history`). Password login and the password page are retired. The old rows and password hashes are still in the database.

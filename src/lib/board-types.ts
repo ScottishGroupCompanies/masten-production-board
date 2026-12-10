@@ -37,6 +37,8 @@ export type BoardCard = {
   hasPdf: boolean;
   /** True when the card was brought in from Trello and has not been claimed by live intake. */
   historical: boolean;
+  /** Short Lifesaver sync line, or null when there is nothing to show. */
+  lifesaverNote: string | null;
 };
 
 export type BoardData = {
