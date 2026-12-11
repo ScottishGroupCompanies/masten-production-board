@@ -17,6 +17,11 @@ process.env.ADMIN_PASSWORD = "lifesaver-sync-pass";
 process.env.ADMIN_NAME = "Lifesaver Sync";
 process.env.INTAKE_API_KEY = "test-intake-key";
 process.env.BLOB_READ_WRITE_TOKEN = "";
+delete process.env.R2_ACCOUNT_ID;
+delete process.env.R2_ACCESS_KEY_ID;
+delete process.env.R2_SECRET_ACCESS_KEY;
+delete process.env.R2_BUCKET_NAME;
+delete process.env.R2_PUBLIC_URL;
 
 const dbFile = path.join(process.cwd(), "data", "lifesaver-sync-test.db");
 const actor = { name: "Avery Chen", userId: null as string | null };

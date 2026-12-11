@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "21mb" },
     proxyClientMaxBodySize: "21mb",
   },
-  serverExternalPackages: ["@libsql/client", "libsql"],
+  serverExternalPackages: ["@libsql/client", "libsql", "@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner"],
   turbopack: {
     rules: {
       "*.css": {

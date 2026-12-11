@@ -7,13 +7,15 @@
     "build": "next build",
     "start": "next start -p 4471 -H 0.0.0.0",
     "lint": "eslint",
-    "test": "tsx --test src/lib/d1.test.ts src/lib/pdf.test.ts src/lib/users.test.ts src/lib/stock.test.ts src/lib/invoice-numbering.test.ts src/lib/mat-in-use.test.ts src/lib/order-list.test.ts src/lib/intake-lookup.integration.test.ts src/lib/history-map.test.ts src/lib/client-directory.test.ts src/lib/history-import.test.ts src/lib/lifesaver-sync.test.ts src/lib/attachment-policy.test.ts src/lib/upload-grant.test.ts src/lib/direct-upload-client.test.ts src/lib/storage-direct.test.ts",
+    "test": "tsx --test src/lib/d1.test.ts src/lib/pdf.test.ts src/lib/users.test.ts src/lib/stock.test.ts src/lib/invoice-numbering.test.ts src/lib/mat-in-use.test.ts src/lib/order-list.test.ts src/lib/intake-lookup.integration.test.ts src/lib/history-map.test.ts src/lib/client-directory.test.ts src/lib/history-import.test.ts src/lib/lifesaver-sync.test.ts src/lib/attachment-policy.test.ts src/lib/upload-grant.test.ts src/lib/direct-upload-client.test.ts src/lib/storage-direct.test.ts src/lib/storage-r2.test.ts",
     "db:reset": "tsx scripts/reset-db.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed:demo": "tsx scripts/seed-demo.ts",
     "test:intake": "tsx scripts/intake-sample.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@base-ui/react": "^1.9.0",
     "@clerk/nextjs": "^7.13.0",
     "@clerk/ui": "^1.47.3",

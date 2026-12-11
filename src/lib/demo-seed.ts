@@ -750,12 +750,12 @@ export async function seedDemo(): Promise<{ inserted: number; skipped: boolean }
         `Condition: ${card.artCondition ?? ""}`,
         "Shop copy. Not a Lifesaver original.",
       ]);
-      await saveUpload(`seed/${card.id}.pdf`, pdf);
+      await saveUpload(`seed/${card.id}.pdf`, pdf, "application/pdf");
       fileSizes.set(`seed/${card.id}.pdf`, pdf.length);
     }
     if (card.photoHue) {
       const svg = artSvg(card.customerName, `${card.size ?? ""}  ·  WO ${card.workOrderNumber ?? ""}`, card.photoHue);
-      await saveUpload(`seed/${card.id}.svg`, svg);
+      await saveUpload(`seed/${card.id}.svg`, svg, "image/svg+xml");
       fileSizes.set(`seed/${card.id}.svg`, svg.length);
     }
   }

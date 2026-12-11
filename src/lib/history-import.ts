@@ -698,7 +698,7 @@ async function persistAttachment(
   const storageKey = file.storageKey ?? existing?.storage_key ?? `${cardId}/${randomUUID()}-${file.filename}`;
   if (!file.storageKey) {
     if (!file.bytes) throw new CardError("Attachment is empty.");
-    await saveUpload(storageKey, file.bytes);
+    await saveUpload(storageKey, file.bytes, file.mimeType);
   }
   const previousKey = existing?.storage_key;
   await transaction(async (tx) => {

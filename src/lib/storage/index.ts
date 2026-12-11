@@ -1,18 +1,40 @@
 import type { DirectUploadRequest, DirectUploadTarget, ObjectStat } from "./types";
 import { assertStorageKey, safeFilename, storageKeyFromBlobUrl } from "./keys";
 import { localDirectTarget, localRead, localRemove, localStat, localWrite } from "./local";
-import { blobConfigured, blobToken, requireBlobInProduction, storeIdFromReadWriteToken } from "./token";
+import { r2Configured, r2Config, r2PublicObjectUrl } from "./r2-config";
+import { r2DirectTarget, r2PresignedGet, r2Read, r2Remove, r2Stat, r2Write } from "./r2";
+import { blobConfigured, blobToken, requireRemoteStorageInProduction, storeIdFromReadWriteToken } from "./token";
 import { vercelDirectTarget, vercelRead, vercelRemove, vercelStat, vercelWrite } from "./vercel-blob";
 
 export { safeFilename, assertStorageKey };
 export type { DirectUploadRequest, DirectUploadTarget, ObjectStat };
 
+type BlobReader = (storageKey: string) => Promise<{ bytes: Buffer } | null>;
+type BlobStatter = (storageKey: string) => Promise<ObjectStat | null>;
+
+let blobReaderForTests: BlobReader | null = null;
+let blobStatterForTests: BlobStatter | null = null;
+
+/** Test hook for legacy Vercel Blob reads while R2 is the active driver. */
+export function setBlobReaderForTests(reader: BlobReader | null, statter?: BlobStatter | null): void {
+  blobReaderForTests = reader;
+  blobStatterForTests = statter ?? null;
+}
+
 export function storageKeyFromUrl(url: string): string | null {
   return storageKeyFromBlobUrl(url, storeIdFromReadWriteToken(blobToken()));
 }
 
-export async function saveUpload(storageKey: string, data: Buffer): Promise<void> {
-  requireBlobInProduction();
+export type LocatedAttachment =
+  | { kind: "redirect"; url: string }
+  | { kind: "bytes"; bytes: Buffer };
+
+export async function saveUpload(storageKey: string, data: Buffer, mimeType?: string): Promise<void> {
+  requireRemoteStorageInProduction();
+  if (r2Configured()) {
+    await r2Write(storageKey, data, mimeType);
+    return;
+  }
   if (blobConfigured()) await vercelWrite(storageKey, data);
   try {
     await localWrite(storageKey, data);
@@ -21,50 +43,124 @@ export async function saveUpload(storageKey: string, data: Buffer): Promise<void
   }
 }
 
-export async function readUpload(storageKey: string): Promise<Buffer> {
-  requireBlobInProduction();
+async function readBlobObject(storageKey: string): Promise<Buffer | null> {
+  if (!blobConfigured()) return null;
+  if (blobReaderForTests) {
+    const found = await blobReaderForTests(storageKey);
+    return found?.bytes ?? null;
+  }
+  const found = await vercelRead(storageKey);
+  return found?.bytes ?? null;
+}
+
+async function statBlobObject(storageKey: string): Promise<ObjectStat | null> {
+  if (!blobConfigured()) return null;
+  if (blobStatterForTests) return blobStatterForTests(storageKey);
+  return vercelStat(storageKey);
+}
+
+async function readStored(storageKey: string, options?: { skipR2?: boolean }): Promise<Buffer> {
+  requireRemoteStorageInProduction();
+  const key = assertStorageKey(storageKey);
+  const r2 = r2Configured();
+  if (r2 && !options?.skipR2) {
+    const remote = await r2Read(key);
+    if (remote) return remote;
+  }
+  if (r2) {
+    const blob = await readBlobObject(key);
+    if (blob) return blob;
+    return localRead(key);
+  }
   try {
-    return await localRead(storageKey);
+    return await localRead(key);
   } catch (error) {
-    if (!blobConfigured()) throw error;
-    const remote = await vercelRead(storageKey);
-    if (!remote) throw error;
-    return remote.bytes;
+    const blob = await readBlobObject(key);
+    if (!blob) throw error;
+    return blob;
   }
 }
 
+export async function readUpload(storageKey: string): Promise<Buffer> {
+  return readStored(storageKey);
+}
+
+/**
+ * Signed-in attachment route. R2 objects redirect to the public URL or a presigned GET.
+ * Objects that are not in R2 are streamed from Vercel Blob or local disk.
+ */
+export async function locateAttachment(
+  storageKey: string,
+  options: { filename: string; mimeType: string; download: boolean },
+): Promise<LocatedAttachment> {
+  requireRemoteStorageInProduction();
+  const key = assertStorageKey(storageKey);
+  if (r2Configured()) {
+    const stat = await r2Stat(key);
+    if (stat) {
+      const config = r2Config();
+      if (!config) throw new Error("Cloudflare R2 is not configured.");
+      if (config.publicUrl && !options.download) {
+        return { kind: "redirect", url: r2PublicObjectUrl(config.publicUrl, key) };
+      }
+      return { kind: "redirect", url: await r2PresignedGet(key, options) };
+    }
+  }
+  return { kind: "bytes", bytes: await readStored(key, { skipR2: true }) };
+}
+
 export async function removeUpload(storageKey: string): Promise<void> {
+  const key = assertStorageKey(storageKey);
+  if (r2Configured()) {
+    try {
+      await r2Remove(key);
+    } catch (error) {
+      console.error(`Could not delete R2 object ${key}`, error);
+    }
+  }
   try {
-    await localRemove(storageKey);
+    await localRemove(key);
   } catch {
     // A remote object may not have a local copy.
   }
   if (blobConfigured()) {
     try {
-      await vercelRemove(storageKey);
+      await vercelRemove(key);
     } catch {
-      // Local copy is the source of truth when Blob is not configured for this key.
+      // This object may live in R2, or Blob may not hold this key.
     }
   }
 }
 
 export async function statUpload(storageKey: string): Promise<ObjectStat | null> {
   const key = assertStorageKey(storageKey);
-  if (blobConfigured()) {
-    const remote = await vercelStat(key);
+  if (r2Configured()) {
+    const remote = await r2Stat(key);
     if (remote) return remote;
   }
+  const blob = await statBlobObject(key);
+  if (blob) return blob;
   return localStat(key);
 }
 
-/** Where the client should PUT the file bytes. Remote storage when Blob is configured, otherwise local disk. */
+/**
+ * Direct-upload register and complete. When R2 is active the object must be in R2.
+ * Legacy Blob and local objects stay visible through statUpload and readUpload.
+ */
+export async function statCompletedUpload(storageKey: string): Promise<ObjectStat | null> {
+  if (r2Configured()) return r2Stat(storageKey);
+  return statUpload(storageKey);
+}
+
+/** Where the client should PUT the file bytes. R2, then Vercel Blob, then local disk. */
 export async function createDirectUpload(input: DirectUploadRequest): Promise<DirectUploadTarget> {
-  requireBlobInProduction();
+  requireRemoteStorageInProduction();
   assertStorageKey(input.storageKey);
+  if (r2Configured()) return r2DirectTarget(input);
   if (blobConfigured()) return vercelDirectTarget(input);
   return localDirectTarget(input);
 }
 
 export function directBytesAcceptedLocally(): boolean {
-  return !blobConfigured();
+  return !r2Configured() && !blobConfigured();
 }

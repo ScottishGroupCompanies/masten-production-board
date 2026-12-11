@@ -4,7 +4,7 @@ import { requireApiUser } from "@/lib/auth";
 import { CardError } from "@/lib/board-types";
 import { intakeError } from "@/lib/http";
 import { ensureDatabase } from "@/lib/seed";
-import { statUpload } from "@/lib/storage";
+import { statCompletedUpload } from "@/lib/storage";
 import { readUploadGrant } from "@/lib/upload-grant";
 import * as writes from "@/lib/writes";
 
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     if (!token) throw new CardError("Upload token is invalid.");
     const grant = readUploadGrant(token, "staff");
     if (!grant.cardId) throw new CardError("Upload token is invalid.");
-    const stat = await statUpload(grant.storageKey);
+    const stat = await statCompletedUpload(grant.storageKey);
     if (!stat || stat.byteSize !== grant.size) throw new CardError("Upload was not finished.");
     const described = acceptedStoredMime(grant.filename, grant.mimeType, stat.mimeType);
     await writes.registerStoredFile(

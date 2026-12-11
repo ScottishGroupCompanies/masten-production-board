@@ -3,7 +3,7 @@ import { CardError } from "@/lib/board-types";
 import { authorizeIntake, intakeError } from "@/lib/http";
 import { registerImportedAttachment } from "@/lib/history-import";
 import { ensureDatabase } from "@/lib/seed";
-import { statUpload } from "@/lib/storage";
+import { statCompletedUpload } from "@/lib/storage";
 import { readUploadGrant } from "@/lib/upload-grant";
 
 function text(value: unknown): string {
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     const token = text(record.token);
     if (token) {
       const grant = readUploadGrant(token, "intake");
-      const stat = await statUpload(grant.storageKey);
+      const stat = await statCompletedUpload(grant.storageKey);
       if (!stat || stat.byteSize !== grant.size) throw new CardError("Upload was not finished.");
       acceptedStoredMime(grant.filename, grant.mimeType, stat.mimeType);
       const registered = await registerImportedAttachment({
