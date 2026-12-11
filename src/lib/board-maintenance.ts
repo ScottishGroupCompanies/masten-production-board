@@ -193,13 +193,21 @@ export async function mergeShopStatuses(): Promise<{ updated: number; created: n
   return { updated, created };
 }
 
+/** Stored spellings that parseKind maps to fillet, other than the canonical kind. */
+const FILLET_KIND_ALIASES = ["fillets", "fillet(s)"];
+
 /**
  * Fillets are material rows of kind fillet. Rename alias kinds, and turn a
  * leftover Fillet(s) field into a row when one does not exist yet.
- * Safe to run again.
+ * Safe to run again. Only alias kinds are read, so this does not pull every
+ * material line back from D1 when the rows are already kind fillet.
  */
 export async function foldFilletsIntoMaterials(): Promise<{ renamed: number; created: number }> {
-  const aliases = await all<{ id: string; kind: string }>("select id, kind from material_lines");
+  const marks = FILLET_KIND_ALIASES.map(() => "?").join(", ");
+  const aliases = await all<{ id: string; kind: string }>(
+    `select id, kind from material_lines where lower(trim(kind)) in (${marks})`,
+    FILLET_KIND_ALIASES,
+  );
   const rename = aliases.filter((row) => row.kind !== "fillet" && isFilletKind(row.kind));
   const fields = await all<{ id: string; name: string }>("select id, name from custom_fields");
   const filletFields = fields.filter((field) => isFilletFieldName(field.name));

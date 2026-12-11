@@ -19,7 +19,16 @@ type LocalDatabase = {
 let remote: Client | null = null;
 let local: LocalDatabase | null = null;
 let d1: D1Client | null = null;
-let ready: Promise<void> | null = null;
+let queryListener: ((sql: string) => void) | null = null;
+
+/** Test hook. Production leaves this unset. The SQL text is recorded; bound values are not. */
+export function setDatabaseQueryListener(listener: ((sql: string) => void) | null): void {
+  queryListener = listener;
+}
+
+function noteQuery(sql: string): void {
+  queryListener?.(sql);
+}
 
 type OpenDatabase =
   | { kind: "d1"; client: D1Client }
@@ -87,6 +96,7 @@ function plainRows<T extends Row>(rows: T[]): T[] {
 }
 
 export async function all<T extends Row = Row>(sql: string, args: SqlArg[] = []): Promise<T[]> {
+  noteQuery(sql);
   const db = await database();
   if (db.kind === "d1") return db.client.all<T>(sql, args);
   if (db.kind === "libsql") {
@@ -102,6 +112,7 @@ export async function get<T extends Row = Row>(sql: string, args: SqlArg[] = [])
 }
 
 export async function run(sql: string, args: SqlArg[] = []): Promise<void> {
+  noteQuery(sql);
   const db = await database();
   if (db.kind === "d1") {
     await db.client.run(sql, args);
@@ -115,6 +126,7 @@ export async function run(sql: string, args: SqlArg[] = []): Promise<void> {
 }
 
 export async function execScript(sql: string): Promise<void> {
+  noteQuery(sql);
   const db = await database();
   if (db.kind === "d1") {
     await db.client.execScript(sql);
@@ -393,16 +405,6 @@ export async function migrate(): Promise<void> {
   await run("CREATE UNIQUE INDEX IF NOT EXISTS notes_external ON notes(card_id, external_id) WHERE external_id IS NOT NULL");
   // The allowlist has two roles. People who could sign in before Clerk keep full access.
   await run("update users set role = 'admin' where role not in ('admin', 'marketing')");
-}
-
-export function ensureReady(task: () => Promise<void>): Promise<void> {
-  if (!ready) {
-    ready = task().catch((error) => {
-      ready = null;
-      throw error;
-    });
-  }
-  return ready;
 }
 
 export function localDatabaseFile(): string {

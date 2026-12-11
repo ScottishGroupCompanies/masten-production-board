@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { LISTS } from "@/data/board-schema";
+import { setDatabaseQueryListener } from "./db";
+import {
+  DATABASE_READY_META_KEY,
+  DATABASE_SETUP_VERSION,
+  databaseReadyToken,
+  ensureDatabase,
+  isMissingSchemaError,
+  resetDatabaseStartupForTests,
+} from "./seed";
+
+const env = process.env as Record<string, string | undefined>;
+const envKeys = [
+  "NODE_ENV",
+  "DATABASE_URL",
+  "CLOUDFLARE_ACCOUNT_ID",
+  "CLOUDFLARE_D1_DATABASE_ID",
+  "CLOUDFLARE_D1_API_TOKEN",
+  "DATABASE_AUTH_TOKEN",
+  "TURSO_AUTH_TOKEN",
+  "BOARD_FULL_ACCESS_EMAILS",
+  "BOARD_VIEW_ONLY_EMAILS",
+  "NEXT_PHASE",
+] as const;
+const savedEnv = Object.fromEntries(envKeys.map((key) => [key, env[key]]));
+
+const dbFile = path.join(process.cwd(), "data", "startup-fast-path-test.db");
+const MARKER_SQL = "select value from meta where key = ?";
+
+function removeDb() {
+  for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(`${dbFile}${suffix}`, { force: true });
+}
+
+function restoreEnv() {
+  for (const key of envKeys) {
+    const value = savedEnv[key];
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+}
+
+env.NODE_ENV = "development";
+env.DATABASE_URL = "file:./data/startup-fast-path-test.db";
+delete env.CLOUDFLARE_ACCOUNT_ID;
+delete env.CLOUDFLARE_D1_DATABASE_ID;
+delete env.CLOUDFLARE_D1_API_TOKEN;
+delete env.DATABASE_AUTH_TOKEN;
+delete env.TURSO_AUTH_TOKEN;
+delete env.NEXT_PHASE;
+env.BOARD_FULL_ACCESS_EMAILS = "ada@masten.test";
+env.BOARD_VIEW_ONLY_EMAILS = "mia@masten.test";
+
+describe("database cold start", { concurrency: 1 }, () => {
+  const queries: string[] = [];
+
+  before(() => {
+    removeDb();
+    resetDatabaseStartupForTests();
+    setDatabaseQueryListener((sql) => queries.push(sql));
+  });
+
+  after(() => {
+    setDatabaseQueryListener(null);
+    resetDatabaseStartupForTests();
+    restoreEnv();
+    removeDb();
+  });
+
+  test("treats a missing table as a new database and an overload as a failure", () => {
+    assert.equal(isMissingSchemaError(new Error("no such table: meta")), true);
+    assert.equal(isMissingSchemaError("no such table: meta"), true);
+    assert.equal(isMissingSchemaError(new Error("D1 DB is overloaded. Too many resources consumed within a 10 second window.")), false);
+    assert.equal(isMissingSchemaError(new Error("D1 DB is overloaded. Requests queued for too long.")), false);
+  });
+
+  test("keeps the same ready token when allowlist addresses are reordered", () => {
+    env.BOARD_FULL_ACCESS_EMAILS = "bea@masten.test, ada@masten.test";
+    env.BOARD_VIEW_ONLY_EMAILS = "mia@masten.test";
+    const ordered = databaseReadyToken();
+    env.BOARD_FULL_ACCESS_EMAILS = "ada@masten.test,bea@masten.test";
+    env.BOARD_VIEW_ONLY_EMAILS = "mia@masten.test";
+    assert.equal(databaseReadyToken(), ordered);
+    assert.equal(ordered.split("\n")[0], DATABASE_SETUP_VERSION);
+
+    env.BOARD_VIEW_ONLY_EMAILS = "";
+    const fullOnly = databaseReadyToken();
+    assert.notEqual(fullOnly, ordered);
+
+    env.BOARD_FULL_ACCESS_EMAILS = "ada@masten.test";
+    env.BOARD_VIEW_ONLY_EMAILS = "mia@masten.test";
+    const split = databaseReadyToken();
+    env.BOARD_FULL_ACCESS_EMAILS = "ada@masten.test,mia@masten.test";
+    env.BOARD_VIEW_ONLY_EMAILS = "";
+    assert.notEqual(databaseReadyToken(), split);
+
+    env.BOARD_FULL_ACCESS_EMAILS = "ada@masten.test";
+    env.BOARD_VIEW_ONLY_EMAILS = "mia@masten.test";
+  });
+
+  test("runs setup on a fresh database, then a cold start reads one meta row", async () => {
+    const { get, run } = await import("./db");
+    env.BOARD_FULL_ACCESS_EMAILS = "ada@masten.test";
+    env.BOARD_VIEW_ONLY_EMAILS = "mia@masten.test";
+    queries.length = 0;
+
+    await Promise.all([ensureDatabase(), ensureDatabase()]);
+
+    assert.ok(queries.length > 10);
+    assert.equal(queries[0], MARKER_SQL);
+    assert.equal(queries.filter((sql) => sql.includes("insert into meta")).length, 1);
+    assert.ok(queries.some((sql) => sql.includes("lower(trim(kind))")));
+    assert.equal(Number((await get<{ n: number }>("select count(*) as n from lists"))?.n), LISTS.length);
+    assert.equal(Number((await get<{ n: number }>("select count(*) as n from labels"))?.n), 50);
+    assert.equal(Number((await get<{ n: number }>("select count(*) as n from custom_fields"))?.n), 15);
+    assert.equal((await get<{ value: string }>("select value from meta where key = ?", ["schema_version"]))?.value, "1");
+    assert.equal((await get<{ value: string }>("select value from meta where key = ?", [DATABASE_READY_META_KEY]))?.value, databaseReadyToken());
+    assert.equal((await get<{ role: string }>("select role from users where email = ?", ["ada@masten.test"]))?.role, "admin");
+    assert.equal((await get<{ role: string }>("select role from users where email = ?", ["mia@masten.test"]))?.role, "marketing");
+
+    const templates = await get<{ position: number }>("select position from lists where name = ?", ["Templates"]);
+    assert.ok(templates);
+    const catalogPosition = Number(templates.position);
+    await run("update lists set position = ? where name = ?", [999, "Templates"]);
+    await run(
+      "insert into lists (id, name, position, kind) values (?, ?, ?, ?)",
+      ["list-jersey", "Jersey Reduce", 50, "production"],
+    );
+    await run(
+      "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status) values (?, ?, ?, ?, ?, ?, ?)",
+      ["line-alias", "card-x", 0, "Fillets", "X", "", "in_stock"],
+    );
+    await run(
+      "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status) values (?, ?, ?, ?, ?, ?, ?)",
+      ["line-frame", "card-x", 1, "frame", "Y", "", "not_in_stock"],
+    );
+
+    queries.length = 0;
+    await ensureDatabase();
+    assert.equal(queries.length, 0);
+
+    queries.length = 0;
+    resetDatabaseStartupForTests();
+    await ensureDatabase();
+    assert.deepEqual(queries, [MARKER_SQL]);
+    assert.equal(Number((await get<{ position: number }>("select position from lists where name = ?", ["Templates"]))?.position), 999);
+    assert.equal((await get<{ name: string }>("select name from lists where id = ?", ["list-jersey"]))?.name, "Jersey Reduce");
+    assert.equal((await get<{ kind: string }>("select kind from material_lines where id = ?", ["line-alias"]))?.kind, "Fillets");
+
+    env.BOARD_FULL_ACCESS_EMAILS = "ada@masten.test,mia@masten.test,bea@masten.test";
+    env.BOARD_VIEW_ONLY_EMAILS = "";
+    queries.length = 0;
+    await ensureDatabase();
+    assert.ok(queries.length > 10);
+    assert.equal(queries[0], MARKER_SQL);
+    assert.equal((await get<{ role: string }>("select role from users where email = ?", ["mia@masten.test"]))?.role, "admin");
+    assert.equal((await get<{ role: string }>("select role from users where email = ?", ["bea@masten.test"]))?.role, "admin");
+    assert.equal((await get<{ role: string }>("select role from users where email = ?", ["ada@masten.test"]))?.role, "admin");
+    assert.equal(Number((await get<{ position: number }>("select position from lists where name = ?", ["Templates"]))?.position), catalogPosition);
+    assert.equal(await get("select id from lists where id = ?", ["list-jersey"]), undefined);
+    assert.equal((await get<{ kind: string }>("select kind from material_lines where id = ?", ["line-alias"]))?.kind, "fillet");
+    assert.equal((await get<{ kind: string }>("select kind from material_lines where id = ?", ["line-frame"]))?.kind, "frame");
+    assert.equal((await get<{ value: string }>("select value from meta where key = ?", [DATABASE_READY_META_KEY]))?.value, databaseReadyToken());
+
+    queries.length = 0;
+    resetDatabaseStartupForTests();
+    await ensureDatabase();
+    assert.deepEqual(queries, [MARKER_SQL]);
+
+    await run(
+      "insert into lists (id, name, position, kind) values (?, ?, ?, ?)",
+      ["list-jersey", "Jersey Reduce", 50, "production"],
+    );
+    await run("update material_lines set kind = ? where id = ?", ["fillet(s)", "line-alias"]);
+    await run("update lists set position = ? where name = ?", [999, "Templates"]);
+    const current = databaseReadyToken();
+    const stale = ["0", ...current.split("\n").slice(1)].join("\n");
+    await run(
+      `insert into meta (key, value) values (?, ?)
+       on conflict(key) do update set value = excluded.value`,
+      [DATABASE_READY_META_KEY, stale],
+    );
+    queries.length = 0;
+    resetDatabaseStartupForTests();
+    await ensureDatabase();
+    assert.ok(queries.length > 10);
+    assert.equal(await get("select id from lists where id = ?", ["list-jersey"]), undefined);
+    assert.equal((await get<{ kind: string }>("select kind from material_lines where id = ?", ["line-alias"]))?.kind, "fillet");
+    assert.equal(Number((await get<{ position: number }>("select position from lists where name = ?", ["Templates"]))?.position), catalogPosition);
+    assert.equal((await get<{ value: string }>("select value from meta where key = ?", [DATABASE_READY_META_KEY]))?.value, current);
+
+    await run(
+      "insert into lists (id, name, position, kind) values (?, ?, ?, ?)",
+      ["list-jersey", "Jersey Reduce", 50, "production"],
+    );
+    const seen: string[] = [];
+    setDatabaseQueryListener((sql) => {
+      seen.push(sql);
+      throw new Error("D1 DB is overloaded. Too many resources consumed within a 10 second window.");
+    });
+    resetDatabaseStartupForTests();
+    await assert.rejects(() => ensureDatabase(), /Too many resources consumed within a 10 second window/);
+    assert.deepEqual(seen, [MARKER_SQL]);
+    setDatabaseQueryListener((sql) => queries.push(sql));
+    assert.equal((await get<{ name: string }>("select name from lists where id = ?", ["list-jersey"]))?.name, "Jersey Reduce");
+
+    queries.length = 0;
+    resetDatabaseStartupForTests();
+    await ensureDatabase();
+    assert.deepEqual(queries, [MARKER_SQL]);
+    assert.equal((await get<{ name: string }>("select name from lists where id = ?", ["list-jersey"]))?.name, "Jersey Reduce");
+  });
+});
