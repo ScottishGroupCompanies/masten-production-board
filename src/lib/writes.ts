@@ -765,7 +765,7 @@ export async function attachFile(
   const filename = prepared.filename;
   const existing = await get<{ id: string; storage_key: string }>("select id, storage_key from attachments where card_id = ? and filename = ?", [cardId, filename]);
   const storageKey = existing?.storage_key ?? `${cardId}/${randomUUID()}-${filename}`;
-  await saveUpload(storageKey, prepared.bytes);
+  await saveUpload(storageKey, prepared.bytes, prepared.mimeType);
   await transaction(async (tx) => {
     const card = await tx.all<{ id: string }>("select id from cards where id = ?", [cardId]);
     if (!card[0]) throw new CardError("Card not found.", 404);

@@ -1,3 +1,5 @@
+import { remoteStorageConfigured } from "./r2-config";
+
 export function blobToken(): string {
   return process.env.BLOB_READ_WRITE_TOKEN?.trim() ?? "";
 }
@@ -6,13 +8,12 @@ export function blobConfigured(): boolean {
   return blobToken().length > 0;
 }
 
-export function requireBlobInProduction(): void {
-  if (
-    process.env.NODE_ENV === "production" &&
-    process.env.NEXT_PHASE !== "phase-production-build" &&
-    !blobToken()
-  ) {
-    throw new Error("BLOB_READ_WRITE_TOKEN is required in production so attachments are stored in Vercel Blob.");
+export function requireRemoteStorageInProduction(): void {
+  if (process.env.NODE_ENV !== "production" || process.env.NEXT_PHASE === "phase-production-build") return;
+  if (!remoteStorageConfigured()) {
+    throw new Error(
+      "Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME, or BLOB_READ_WRITE_TOKEN, so attachments are stored remotely.",
+    );
   }
 }
 

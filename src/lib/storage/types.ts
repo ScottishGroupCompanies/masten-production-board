@@ -4,8 +4,8 @@
  * Callers ask for a direct upload, PUT the bytes to `url` with `headers`, then register the
  * storage key. They do not import a vendor SDK.
  *
- * The Vercel Blob driver returns a presigned PUT (client upload). A later Cloudflare R2 driver
- * can return a presigned PUT of its own from `createDirectUpload` without changing those callers.
+ * R2 is used when its env vars are set, and returns a presigned PUT. Otherwise the Vercel Blob
+ * driver returns a presigned PUT when a Blob token is set. Callers do not import a vendor SDK.
  */
 export type DirectUploadTarget = {
   method: "PUT";

@@ -5,7 +5,7 @@ import { localWrite } from "@/lib/storage/local";
 import { readUploadGrant } from "@/lib/upload-grant";
 
 /**
- * Local-disk receiver for direct uploads. Production with Vercel Blob never issues this URL.
+ * Local-disk receiver for direct uploads. R2 and Vercel Blob never issue this URL.
  * The upload grant in Authorization is the credential. Clerk does not run on /api/intake.
  */
 export async function PUT(request: Request) {

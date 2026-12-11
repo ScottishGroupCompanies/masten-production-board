@@ -14,6 +14,11 @@ process.env.ADMIN_EMAIL = "history-import@masten.test";
 process.env.ADMIN_PASSWORD = "history-import-pass";
 process.env.ADMIN_NAME = "History Import";
 process.env.BLOB_READ_WRITE_TOKEN = "";
+delete process.env.R2_ACCOUNT_ID;
+delete process.env.R2_ACCESS_KEY_ID;
+delete process.env.R2_SECRET_ACCESS_KEY;
+delete process.env.R2_BUCKET_NAME;
+delete process.env.R2_PUBLIC_URL;
 
 const dbFile = path.join(process.cwd(), "data", "history-import-test.db");
 const actor: Actor = { name: "Masten Orders bot", userId: null };

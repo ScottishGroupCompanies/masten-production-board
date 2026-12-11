@@ -11,7 +11,7 @@ npm run dev
 
 Open http://127.0.0.1:4471.
 
-Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` before signing in. The board still builds if those are empty; the sign-in page says they are missing. Set `BOARD_FULL_ACCESS_EMAILS` to the comma-separated addresses that should have full access, and `BOARD_VIEW_ONLY_EMAILS` for Marketing. Leave the view-only list empty until those addresses are known. Do not commit real addresses. The first launch creates `data/masten.db` with the 19 lists, 50 labels, and 15 custom fields. It does not create cards. Attachments land in `data/uploads` until a Vercel Blob token is set. Large PDFs and photos upload straight to that storage. See [Upload a large PDF or photo](#upload-a-large-pdf-or-photo).
+Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` before signing in. The board still builds if those are empty; the sign-in page says they are missing. Set `BOARD_FULL_ACCESS_EMAILS` to the comma-separated addresses that should have full access, and `BOARD_VIEW_ONLY_EMAILS` for Marketing. Leave the view-only list empty until those addresses are known. Do not commit real addresses. The first launch creates `data/masten.db` with the 19 lists, 50 labels, and 15 custom fields. It does not create cards. Attachments land in `data/uploads` until Cloudflare R2 or a Vercel Blob token is set. Large PDFs and photos upload straight to that storage. See [Upload a large PDF or photo](#upload-a-large-pdf-or-photo).
 
 Sign in with Clerk. A verified email has to be on one of those lists, or already stored in the users table. Anyone else sees a page that asks them to talk to Jenny.
 
@@ -66,7 +66,12 @@ A card title is `Customer W.O.##### Inv.##### (n/m) size phone`. The board refre
 | `CLOUDFLARE_D1_API_TOKEN` | unset | API token with D1 Edit. Required. Sent as `Authorization: Bearer` |
 | `DATABASE_URL` | `file:./data/masten.db` if unset | Not required when the D1 variables are set. Optional Turso fallback: `libsql://...` or `https://...` |
 | `DATABASE_AUTH_TOKEN` | unused | Only for the Turso fallback. `TURSO_AUTH_TOKEN` is accepted as an alias |
-| `BLOB_READ_WRITE_TOKEN` | optional; files stay in `data/uploads` | Vercel Blob read/write token. Required |
+| `R2_ACCOUNT_ID` | unset | Cloudflare account id. Set with the three R2 variables below to store new uploads in R2 |
+| `R2_ACCESS_KEY_ID` | unset | R2 S3 access key id |
+| `R2_SECRET_ACCESS_KEY` | unset | R2 secret access key. Server only. Never send it to the browser or commit it |
+| `R2_BUCKET_NAME` | unset | R2 bucket name |
+| `R2_PUBLIC_URL` | unset | Optional `https://files.example.com` base. When empty, downloads use a short-lived presigned GET |
+| `BLOB_READ_WRITE_TOKEN` | optional; files stay in `data/uploads` | Vercel Blob token. Required only when R2 is unset. Keep it so existing Blob files still open |
 | `INTAKE_API_KEY` | `dev-masten-intake-key` if unset | long random key. Required, no default |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | required to sign in | Clerk publishable key. Missing keys fail at sign-in, not during the build |
 | `CLERK_SECRET_KEY` | required to sign in | Clerk secret key. Server only. Read at runtime |
@@ -81,13 +86,20 @@ The board starts empty of cards. Migration creates the 19 lists, 50 labels, and 
 
 1. Create a Cloudflare D1 database (dashboard, or `npx wrangler d1 create masten-production`). Copy the account id and the database UUID.
 2. Create a Cloudflare API token with Account permission **D1 Edit**. A read-only token cannot create tables or write cards.
-3. In the Vercel project, create a Blob store. Connect it so Vercel sets `BLOB_READ_WRITE_TOKEN`.
-4. Set these environment variables for Production (and Preview, if you want preview to boot):
+3. Create an R2 bucket and an R2 API token with Object Read & Write on that bucket. Put the four `R2_*` values below in the Vercel project. Add the [bucket CORS](#r2-cors) so the browser can PUT.
+4. Keep the existing Vercel Blob store connected (`BLOB_READ_WRITE_TOKEN`) so attachments already stored in Blob still open and can be deleted. New uploads go to R2 once the four R2 variables are set. Blob is required in production only when R2 is not configured.
+5. Set these environment variables for Production (and Preview, if you want preview to boot):
 
 ```bash
 CLOUDFLARE_ACCOUNT_ID=your-account-id
 CLOUDFLARE_D1_DATABASE_ID=your-database-uuid
 CLOUDFLARE_D1_API_TOKEN=the-d1-edit-token
+R2_ACCOUNT_ID=your-account-id
+R2_ACCESS_KEY_ID=the-r2-access-key-id
+R2_SECRET_ACCESS_KEY=the-r2-secret
+R2_BUCKET_NAME=masten-attachments
+# Optional. Leave unset to serve R2 files through /api/attachments.
+# R2_PUBLIC_URL=https://files.example.com
 BLOB_READ_WRITE_TOKEN=the-vercel-blob-token
 INTAKE_API_KEY=a-long-random-key
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
@@ -98,8 +110,8 @@ BOARD_VIEW_ONLY_EMAILS=
 
 `DATABASE_URL` is not required when those three Cloudflare variables are set. The Node.js server calls the D1 HTTP API (`/query` for reads, `/raw` for writes). Statements that must commit together are sent as one `{ "batch": [...] }` request, because that API has no interactive transaction. If the D1 variables are unset, a Turso `DATABASE_URL` plus `DATABASE_AUTH_TOKEN` still works.
 
-5. Import the repo and deploy. The server runs the same migration on boot.
-6. You can also migrate from a machine that has the D1 variables, before or after deploy. This is safe to repeat and does not insert cards:
+6. Import the repo and deploy. The server runs the same migration on boot.
+7. You can also migrate from a machine that has the D1 variables, before or after deploy. This is safe to repeat and does not insert cards:
 
 ```bash
 CLOUDFLARE_ACCOUNT_ID=your-account-id \
@@ -111,9 +123,29 @@ npm run db:migrate
 
 `npm run db:migrate` prints list, label, field, user, and card counts, and the names of any retired lists it deleted. A new production database should report `cards 0`. Run it with the D1 variables set if you want the column cleanup before the next deploy. The same cleanup also runs when the server boots, so a normal Vercel deploy does it with the project’s D1 credentials. No other lists or cards are touched. The New Work Orders rename is part of that same boot step (`instrumentation.ts` calls `ensureDatabase`, and `npm run db:migrate` calls it too). It is one update of `lists.name` on the existing row. Cards keep their `list_id`.
 
-SQLite on the local disk does not persist on Vercel. D1 speaks the same SQL over HTTPS. In production, attachments are stored only in Vercel Blob. Locally, a file is written under `data/uploads`, and also to Blob when the token is set. Reads try the local file first, then Blob.
+SQLite on the local disk does not persist on Vercel. D1 speaks the same SQL over HTTPS. When `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` are all set, new uploads go to that R2 bucket. Reads try R2 first, then Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set, then `data/uploads`. A file that already lives in Blob keeps the same storage key and still downloads. Deleting a card removes the object from R2 when R2 is configured and from Blob when the Blob token is set. A missing token for the other store does not fail the delete.
 
-Files the board or the intake API upload directly never pass through the function body. `src/lib/storage` is the only place that talks to Vercel Blob. A later move to Cloudflare R2 replaces that driver with presigned PUT URLs. Callers keep using the same upload target (`method`, `url`, `headers`) and the same storage key.
+If those four R2 variables are unset, behavior is unchanged: production stores files in Vercel Blob, and a local run writes `data/uploads` (and Blob too, when the token is set). Reads try the local file first, then Blob. Setting only some of the R2 variables is an error.
+
+Files the board or the intake API upload directly never pass through the function body. `src/lib/storage` is the only place that talks to R2 and Vercel Blob. Callers keep using the same upload target (`method`, `url`, `headers`) and the same storage key. An R2 PUT is presigned for 20 minutes and includes `Content-Type`. Do not send `R2_SECRET_ACCESS_KEY` or `BLOB_READ_WRITE_TOKEN` to the client.
+
+### R2 CORS
+
+Browser uploads PUT straight to R2, so the bucket needs CORS for the board origin. `upload_large_open.py` and other server-side scripts do not need CORS. In the R2 bucket settings, set a CORS policy like this (use the real board origin):
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://board.example.com", "http://127.0.0.1:4471"],
+    "AllowedMethods": ["GET", "PUT", "HEAD"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Leave the bucket private. `R2_PUBLIC_URL` is optional. When it is unset, a signed-in request to `/api/attachments/:id` redirects to a 15-minute presigned GET. When it is set, inline views redirect to that public base URL plus the storage key, and Download still uses a presigned GET so the file is sent as an attachment.
 
 Do not run `npm run db:seed:demo` against the production database.
 
@@ -437,7 +469,7 @@ Vercel functions reject request bodies over about 4.5 MB, so a photo or PDF cann
 
 The same filename on a Trello card replaces that file. The same filename on a live card is left as it is. Neither inserts a second row. `POST /api/intake/uploads` reports `"action": "skip"` in that live-card case and there is nothing to PUT.
 
-`POST /api/intake/uploads` uses the intake bearer token. The PUT uses the `upload.headers` from the response (a signed upload grant locally, or a Vercel Blob presigned PUT in production). Do not send `BLOB_READ_WRITE_TOKEN` to the client.
+`POST /api/intake/uploads` uses the intake bearer token. The PUT uses the `upload.headers` from the response: a signed upload grant locally, a Vercel Blob presigned PUT when only Blob is configured, or an R2 presigned PUT when the R2 variables are set. The R2 header is `Content-Type`. Do not send `R2_SECRET_ACCESS_KEY` or `BLOB_READ_WRITE_TOKEN` to the client, and do not add the intake bearer token to the R2 PUT.
 
 ```bash
 curl -s -X POST http://127.0.0.1:4471/api/intake/uploads \
@@ -463,13 +495,13 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/uploads \
 }
 ```
 
-`url` is the public Blob URL when `BLOB_READ_WRITE_TOKEN` is set, and `upload.url` is the presigned PUT on Vercel. Locally `url` is null and the PUT writes `data/uploads`. `"action": "replace"` reuses the storage key already on that card.
+With R2, `url` is the public object URL only when `R2_PUBLIC_URL` is set. Otherwise `url` is null and `/api/attachments` serves the file. With Blob and no R2, `url` is the public Blob URL and `upload.url` is the presigned PUT. Locally, with neither configured, `url` is null and the PUT writes `data/uploads`. `"action": "replace"` reuses the storage key already on that card. Register and complete call HeadObject when R2 is active, and store that same storage key.
 
 ```bash
 curl -s -X PUT "$UPLOAD_URL" -H "Authorization: Bearer $UPLOAD_GRANT" -H "Content-Type: image/jpeg" --data-binary @shop-photo.jpg
 ```
 
-Use the `upload.headers` from the JSON response. In production those headers are the Blob presign headers (`x-api-version`, `x-vercel-blob-store-id`, `x-content-type`, and the rest), not the intake API key.
+Use the `upload.headers` from the JSON response. For R2 that is `Content-Type`. For Vercel Blob those headers are the Blob presign headers (`x-api-version`, `x-vercel-blob-store-id`, `x-content-type`, and the rest). Neither is the intake API key.
 
 Register the file on a card that already exists:
 

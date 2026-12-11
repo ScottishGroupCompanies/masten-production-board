@@ -1,3 +1,5 @@
+import { remoteStorageConfigured } from "./storage/r2-config";
+
 export const BOT_NAME = "Masten Orders bot";
 
 export function intakeApiKey(): string {
@@ -59,8 +61,10 @@ export function assertProductionConfig(): void {
       "Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, and CLOUDFLARE_D1_API_TOKEN for the production D1 database.",
     );
   }
-  if (!process.env.BLOB_READ_WRITE_TOKEN?.trim()) {
-    throw new Error("BLOB_READ_WRITE_TOKEN is required in production so attachments go to Vercel Blob.");
+  if (!remoteStorageConfigured()) {
+    throw new Error(
+      "Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME, or BLOB_READ_WRITE_TOKEN, so attachments are stored remotely.",
+    );
   }
   if (!process.env.INTAKE_API_KEY?.trim()) {
     throw new Error("INTAKE_API_KEY is required in production.");

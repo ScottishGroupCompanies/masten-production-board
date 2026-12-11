@@ -5,6 +5,11 @@ import { storageKeyFromBlobUrl } from "./storage/keys";
 import { blobUploadHeaders } from "./storage/vercel-blob";
 
 process.env.BLOB_READ_WRITE_TOKEN = "";
+delete process.env.R2_ACCOUNT_ID;
+delete process.env.R2_ACCESS_KEY_ID;
+delete process.env.R2_SECRET_ACCESS_KEY;
+delete process.env.R2_BUCKET_NAME;
+delete process.env.R2_PUBLIC_URL;
 
 describe("storage direct upload", () => {
   test("reads a storage key back out of this store's public blob URL", () => {
