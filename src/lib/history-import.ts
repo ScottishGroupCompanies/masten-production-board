@@ -1,22 +1,22 @@
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { slugId } from "@/data/board-schema";
+import { acceptedStoredMime, describeAttachment, DIRECT_UPLOAD_MAX_BYTES, IMAGE_MIME, INLINE_UPLOAD_MAX_BYTES } from "./attachment-policy";
 import { CardError, TRELLO_ORIGIN } from "./board-types";
 import { tidyContact } from "./contact";
-import { all, run, transaction, type Tx } from "./db";
+import { all, get, run, transaction, type Tx } from "./db";
 import { cardTitle } from "./format";
 import { isOrderPdf, pdfFilename } from "./pdf";
 import { resolveDimensions } from "./stock";
-import { safeFilename, saveUpload } from "./storage";
+import { assertStorageKey, removeUpload, safeFilename, saveUpload, statUpload, storageKeyFromUrl } from "./storage";
 import { parseTrelloTitle } from "./trello-title";
 import { mapImportedList } from "./trello-lists";
 
 const ACTOR = "Trello history";
 const MAX_CARDS = 100;
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = INLINE_UPLOAD_MAX_BYTES;
 const MAX_TEXT = 50_000;
 const LABEL_COLOR = "#97a0af";
-const IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml"]);
 
 const envelopeSchema = z.object({
   dryRun: z.boolean().optional(),
@@ -29,6 +29,8 @@ export type ImportAttachment = {
   contentBase64?: string;
   mimeType?: string;
   fileField?: string;
+  /** Object already stored by POST /api/intake/uploads. Not downloaded. */
+  storageKey?: string;
 };
 
 export type ImportChecklist = {
@@ -278,6 +280,7 @@ function attachmentsOf(value: unknown): ImportAttachment[] | undefined {
       contentBase64: firstText(record, ["contentBase64", "data"], "attachment data"),
       mimeType: firstText(record, ["mimeType", "mime"], "attachment mime type"),
       fileField: firstText(record, ["fileField", "field"], "attachment file field"),
+      storageKey: firstText(record, ["storageKey", "key"], "attachment storage key"),
     };
   });
 }
@@ -412,19 +415,48 @@ function filenameFromUrl(url: string): string {
   }
 }
 
-function classifyFile(file: { filename: string; mimeType: string; bytes: Buffer }) {
+type ReadyFile = {
+  filename: string;
+  mimeType: string;
+  byteSize: number;
+  bytes?: Buffer;
+  storageKey?: string;
+};
+
+function classifyFile(file: { filename: string; mimeType: string; bytes: Buffer }): ReadyFile {
   if (file.bytes.length > MAX_BYTES) throw new CardError("Files must be 20 MB or smaller.");
   if (!file.bytes.length) throw new CardError("Attachment is empty.");
   const filename = safeFilename(file.filename || "attachment");
   if (isOrderPdf(filename, file.mimeType, file.bytes)) {
-    return { filename: pdfFilename(filename), mimeType: "application/pdf", bytes: file.bytes };
+    return { filename: pdfFilename(filename), mimeType: "application/pdf", byteSize: file.bytes.length, bytes: file.bytes };
   }
   const mime = (file.mimeType || "").toLowerCase();
-  if (IMAGE_MIME.has(mime)) return { filename, mimeType: mime, bytes: file.bytes };
+  if (IMAGE_MIME.has(mime)) return { filename, mimeType: mime, byteSize: file.bytes.length, bytes: file.bytes };
   throw new CardError("Attach a PDF or an image. PDFs are stored the same way as order PDFs.");
 }
 
-async function loadAttachment(item: ImportAttachment, options: ImportOptions) {
+function ownedStorageKey(item: ImportAttachment): string | null {
+  if (item.storageKey) return item.storageKey;
+  if (item.url && !item.contentBase64 && !item.fileField) return storageKeyFromUrl(item.url);
+  return null;
+}
+
+async function loadStored(item: ImportAttachment): Promise<ReadyFile> {
+  const key = item.storageKey ? assertStorageKey(item.storageKey) : storageKeyFromUrl(item.url ?? "");
+  if (!key) throw new CardError("Uploaded file was not found. Upload the file, then register it.");
+  if (item.storageKey && item.url) {
+    const fromUrl = storageKeyFromUrl(item.url);
+    if (fromUrl && fromUrl !== key) throw new CardError("Attachment storage key does not match the url.");
+  }
+  const stat = await statUpload(key);
+  if (!stat) throw new CardError("Uploaded file was not found. Upload the file, then register it.");
+  if (stat.byteSize <= 0) throw new CardError("Attachment is empty.");
+  if (stat.byteSize > DIRECT_UPLOAD_MAX_BYTES) throw new CardError("Files must be 500 MB or smaller.");
+  const described = acceptedStoredMime(item.filename || key.split("/").pop() || "attachment", item.mimeType || "", stat.mimeType);
+  return { filename: described.filename, mimeType: described.mimeType, byteSize: stat.byteSize, storageKey: key };
+}
+
+async function loadAttachment(item: ImportAttachment, options: ImportOptions): Promise<ReadyFile> {
   if (item.fileField) {
     const file = options.files?.get(item.fileField);
     if (!file) throw new CardError(`Missing uploaded file "${item.fileField}".`);
@@ -442,6 +474,7 @@ async function loadAttachment(item: ImportAttachment, options: ImportOptions) {
       bytes: Buffer.from(cleaned, "base64"),
     });
   }
+  if (item.storageKey || ownedStorageKey(item)) return loadStored(item);
   if (item.url) {
     const remote = await readRemote(item.url, options.fetch ?? fetch);
     return classifyFile({
@@ -450,16 +483,34 @@ async function loadAttachment(item: ImportAttachment, options: ImportOptions) {
       bytes: remote.bytes,
     });
   }
-  throw new CardError("Each attachment needs a url, contentBase64, or an uploaded file.");
+  throw new CardError("Each attachment needs a url, contentBase64, storageKey, or an uploaded file.");
+}
+
+function previewFilename(item: ImportAttachment): string {
+  return safeFilename(
+    item.filename ||
+      (item.url ? filenameFromUrl(item.url) : "") ||
+      (item.storageKey ? item.storageKey.split("/").pop() || "" : "") ||
+      item.fileField ||
+      "attachment",
+  );
 }
 
 function previewAttachment(item: ImportAttachment, options: ImportOptions, names: Set<string>, mode: Decision["mode"]): AttachmentPlan {
   const source = attachmentSource(item);
-  const filename = safeFilename(item.filename || (item.url ? filenameFromUrl(item.url) : item.fileField || "attachment"));
+  const filename = previewFilename(item);
   try {
-    if (item.url) publicHttpUrl(item.url);
-    else if (item.fileField && !options.files?.has(item.fileField)) throw new CardError(`Missing uploaded file "${item.fileField}".`);
-    else if (!item.fileField && !item.contentBase64) throw new CardError("Each attachment needs a url, contentBase64, or an uploaded file.");
+    if (item.fileField) {
+      if (!options.files?.has(item.fileField)) throw new CardError(`Missing uploaded file "${item.fileField}".`);
+    } else if (item.contentBase64) {
+      // Small files still travel in the JSON body.
+    } else if (item.storageKey) {
+      assertStorageKey(item.storageKey);
+    } else if (item.url) {
+      if (!storageKeyFromUrl(item.url)) publicHttpUrl(item.url);
+    } else {
+      throw new CardError("Each attachment needs a url, contentBase64, storageKey, or an uploaded file.");
+    }
   } catch (error) {
     return { filename, source, action: "error", error: error instanceof CardError ? error.message : "Attachment could not be read." };
   }
@@ -625,9 +676,58 @@ function displayTitle(card: {
   return cardTitle(card);
 }
 
+function storedName(item: ImportAttachment): string {
+  const raw = item.filename || item.storageKey?.split("/").pop() || (item.url ? filenameFromUrl(item.url) : "") || "attachment";
+  try {
+    return describeAttachment({ filename: raw, mimeType: item.mimeType || "" }).filename;
+  } catch {
+    return safeFilename(raw);
+  }
+}
+
+function isStoredAttachment(item: ImportAttachment): boolean {
+  return !item.fileField && !item.contentBase64 && Boolean(item.storageKey || (item.url && storageKeyFromUrl(item.url)));
+}
+
+async function persistAttachment(
+  cardId: string,
+  file: ReadyFile,
+  existing: { id: string; storage_key: string } | undefined,
+  when: string,
+): Promise<void> {
+  const storageKey = file.storageKey ?? existing?.storage_key ?? `${cardId}/${randomUUID()}-${file.filename}`;
+  if (!file.storageKey) {
+    if (!file.bytes) throw new CardError("Attachment is empty.");
+    await saveUpload(storageKey, file.bytes);
+  }
+  const previousKey = existing?.storage_key;
+  await transaction(async (tx) => {
+    if (existing) {
+      await tx.run("update attachments set mime_type = ?, byte_size = ?, storage_key = ? where id = ?", [
+        file.mimeType,
+        file.byteSize,
+        storageKey,
+        existing.id,
+      ]);
+      return;
+    }
+    const covers = await tx.all<{ id: string }>("select id from attachments where card_id = ? and is_cover = 1", [cardId]);
+    const isCover = file.mimeType.startsWith("image/") && covers.length === 0 ? 1 : 0;
+    await tx.run(
+      "insert into attachments (id, card_id, filename, mime_type, byte_size, storage_key, is_cover, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+      [randomUUID(), cardId, file.filename, file.mimeType, file.byteSize, storageKey, isCover, when],
+    );
+  });
+  if (previousKey && previousKey !== storageKey) {
+    await removeUpload(previousKey).catch((error) => {
+      console.error(`Could not delete attachment ${previousKey}`, error);
+    });
+  }
+}
+
 async function storeAttachments(
   cardId: string,
-  card: ImportCard,
+  card: { attachments?: ImportAttachment[] },
   mode: "update" | "merge" | "create",
   when: string,
   options: ImportOptions,
@@ -637,6 +737,33 @@ async function storeAttachments(
   for (const item of card.attachments) {
     const source = attachmentSource(item);
     try {
+      if (isStoredAttachment(item)) {
+        const guessed = storedName(item);
+        const existing = await all<{ id: string; storage_key: string }>(
+          "select id, storage_key from attachments where card_id = ? and lower(filename) = lower(?)",
+          [cardId, guessed],
+        );
+        if (existing[0] && mode === "merge") {
+          plans.push({ filename: guessed, source, action: "skip" });
+          continue;
+        }
+        const file = await loadStored(item);
+        const matched =
+          existing[0] ??
+          (
+            await all<{ id: string; storage_key: string }>(
+              "select id, storage_key from attachments where card_id = ? and lower(filename) = lower(?)",
+              [cardId, file.filename],
+            )
+          )[0];
+        if (matched && mode === "merge") {
+          plans.push({ filename: file.filename, source, action: "skip" });
+          continue;
+        }
+        await persistAttachment(cardId, file, matched, when);
+        plans.push({ filename: file.filename, source, action: matched ? "replace" : "store" });
+        continue;
+      }
       const file = await loadAttachment(item, options);
       const existing = await all<{ id: string; storage_key: string }>(
         "select id, storage_key from attachments where card_id = ? and lower(filename) = lower(?)",
@@ -646,28 +773,10 @@ async function storeAttachments(
         plans.push({ filename: file.filename, source, action: "skip" });
         continue;
       }
-      const storageKey = existing[0]?.storage_key ?? `${cardId}/${randomUUID()}-${file.filename}`;
-      await saveUpload(storageKey, file.bytes);
-      await transaction(async (tx) => {
-        if (existing[0]) {
-          await tx.run("update attachments set mime_type = ?, byte_size = ?, storage_key = ? where id = ?", [
-            file.mimeType,
-            file.bytes.length,
-            storageKey,
-            existing[0].id,
-          ]);
-          return;
-        }
-        const covers = await tx.all<{ id: string }>("select id from attachments where card_id = ? and is_cover = 1", [cardId]);
-        const isCover = file.mimeType.startsWith("image/") && covers.length === 0 ? 1 : 0;
-        await tx.run(
-          "insert into attachments (id, card_id, filename, mime_type, byte_size, storage_key, is_cover, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
-          [randomUUID(), cardId, file.filename, file.mimeType, file.bytes.length, storageKey, isCover, when],
-        );
-      });
+      await persistAttachment(cardId, file, existing[0], when);
       plans.push({ filename: file.filename, source, action: existing[0] ? "replace" : "store" });
     } catch (error) {
-      const filename = safeFilename(item.filename || item.fileField || "attachment");
+      const filename = safeFilename(item.filename || item.storageKey?.split("/").pop() || item.fileField || "attachment");
       plans.push({
         filename,
         source,
@@ -937,4 +1046,43 @@ export async function importHistory(body: unknown, options: ImportOptions = {}):
     errors: count("error"),
     results,
   };
+}
+
+/**
+ * Attach one file that is already in storage.
+ * A Trello card replaces the same filename. A live card keeps the file it already has.
+ * Either way a second row is not inserted.
+ */
+export async function registerImportedAttachment(input: {
+  cardId?: string;
+  trelloId?: string;
+  attachment: ImportAttachment;
+}): Promise<{ cardId: string; plan: AttachmentPlan }> {
+  const cardId = input.cardId?.trim() ?? "";
+  const trelloId = input.trelloId?.trim() ?? "";
+  if (!cardId && !trelloId) throw new CardError("Provide a cardId or a trelloId.");
+  const card = cardId
+    ? await get<{ id: string; origin: string | null; trello_id: string | null }>(
+        "select id, origin, trello_id from cards where id = ?",
+        [cardId],
+      )
+    : await get<{ id: string; origin: string | null; trello_id: string | null }>(
+        "select id, origin, trello_id from cards where trello_id = ?",
+        [trelloId],
+      );
+  if (!card) {
+    throw new CardError(cardId ? "Card not found." : "Import the card before registering its file.", 404);
+  }
+  if (trelloId && card.trello_id && card.trello_id !== trelloId) {
+    throw new CardError("That card does not match the Trello id.");
+  }
+  const mode = card.origin === TRELLO_ORIGIN ? "update" : "merge";
+  const plans = await storeAttachments(card.id, { attachments: [input.attachment] }, mode, new Date().toISOString(), {});
+  const plan = plans[0] ?? {
+    filename: safeFilename(input.attachment.filename || "attachment"),
+    source: attachmentSource(input.attachment),
+    action: "error" as const,
+    error: "Attachment could not be stored.",
+  };
+  return { cardId: card.id, plan };
 }

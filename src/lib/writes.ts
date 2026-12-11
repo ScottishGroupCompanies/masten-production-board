@@ -5,8 +5,9 @@ import { CardError } from "./board-types";
 import { tidyContact } from "./contact";
 import { discontinuedStemSet } from "./discontinued";
 import { get, run, transaction, type Tx } from "./db";
+import { describeAttachment, DIRECT_UPLOAD_MAX_BYTES } from "./attachment-policy";
 import { isOrderPdf, pdfFilename } from "./pdf";
-import { removeUpload, safeFilename, saveUpload } from "./storage";
+import { assertStorageKey, removeUpload, safeFilename, saveUpload } from "./storage";
 import { formatStamp } from "./format";
 import { ORDER_PLACED, NEW_WORK_ORDERS, placementDecision, placementNote } from "./order-placement";
 import { applyInvoiceNumbering } from "./invoice-numbering";
@@ -781,6 +782,51 @@ export async function attachFile(
       await activity(tx, cardId, actor, "attachment", `${actor.name} attached ${filename}.`);
     }
   });
+}
+
+export async function registerStoredFile(
+  cardId: string,
+  file: { filename: string; mimeType: string; byteSize: number; storageKey: string },
+  actor: Actor,
+  options?: { pdfOnly?: boolean },
+) {
+  if (!Number.isSafeInteger(file.byteSize) || file.byteSize <= 0) throw new CardError("File is empty.");
+  if (file.byteSize > DIRECT_UPLOAD_MAX_BYTES) throw new CardError("Files must be 500 MB or smaller.");
+  const described = describeAttachment(file);
+  if (options?.pdfOnly && described.mimeType !== "application/pdf") throw new CardError("Choose a PDF file (.pdf).");
+  const filename = described.filename;
+  const storageKey = assertStorageKey(file.storageKey);
+  const existing = await get<{ id: string; storage_key: string }>(
+    "select id, storage_key from attachments where card_id = ? and filename = ?",
+    [cardId, filename],
+  );
+  await transaction(async (tx) => {
+    const card = await tx.all<{ id: string }>("select id from cards where id = ?", [cardId]);
+    if (!card[0]) throw new CardError("Card not found.", 404);
+    if (existing) {
+      await tx.run("update attachments set mime_type = ?, byte_size = ?, storage_key = ?, created_at = ? where id = ?", [
+        described.mimeType,
+        file.byteSize,
+        storageKey,
+        new Date().toISOString(),
+        existing.id,
+      ]);
+      await activity(tx, cardId, actor, "attachment", `${actor.name} replaced ${filename}.`);
+    } else {
+      const covers = await tx.all<{ id: string }>("select id from attachments where card_id = ? and is_cover = 1", [cardId]);
+      const isCover = described.mimeType.startsWith("image/") && covers.length === 0 ? 1 : 0;
+      await tx.run(
+        "insert into attachments (id, card_id, filename, mime_type, byte_size, storage_key, is_cover, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        [randomUUID(), cardId, filename, described.mimeType, file.byteSize, storageKey, isCover, new Date().toISOString()],
+      );
+      await activity(tx, cardId, actor, "attachment", `${actor.name} attached ${filename}.`);
+    }
+  });
+  if (existing && existing.storage_key !== storageKey) {
+    await removeUpload(existing.storage_key).catch((error) => {
+      console.error(`Could not delete attachment ${existing.storage_key}`, error);
+    });
+  }
 }
 
 export async function renameAttachment(attachmentId: string, filename: string, actor: Actor) {

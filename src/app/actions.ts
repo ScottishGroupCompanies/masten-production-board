@@ -137,6 +137,7 @@ export async function createNote(cardId: string, body: string) {
   return run(cardId, () => writes.addNote(cardId, body, { name: user.name, userId: user.id }));
 }
 
+/** Small form upload, still capped at 20 MB. The card page uses POST /api/uploads so a large photo is not posted through this action. */
 export async function uploadCardFile(cardId: string, formData: FormData) {
   const user = await requireWriter();
   const file = formData.get("file");
