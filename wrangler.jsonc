@@ -6,7 +6,8 @@
   // board.mastenonline.com stays on Vercel until cutover. Bind it only when DNS should move:
   // "routes": [{ "pattern": "board.mastenonline.com", "custom_domain": true }],
   "compatibility_date": "2026-12-11",
-  "compatibility_flags": ["nodejs_compat"],
+  // Next's instrumentation hook uses fetch redirect: "error". Workers reject that without this flag.
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
