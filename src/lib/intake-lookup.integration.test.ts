@@ -213,4 +213,55 @@ test("sqlite intake reads return active mats and filter orders", async () => {
     () => readOrderList("http://127.0.0.1:4471/api/intake/orders?list=Not%20a%20column"),
     (error: unknown) => error instanceof CardError && error.status === 400,
   );
+
+  const byAlias = await readOrderList("http://127.0.0.1:4471/api/intake/orders?list=New%20Work%20Orders&active=true");
+  assert.equal(byAlias.list, "Verified Orders");
+  const byName = await readOrderList("http://127.0.0.1:4471/api/intake/orders?list=Verified%20Orders");
+  assert.equal(byName.list, "Verified Orders");
+
+  const column = await get<{ id: string; name: string; position: number }>(
+    "select id, name, position from lists where name = ?",
+    ["Verified Orders"],
+  );
+  assert.ok(column);
+  assert.equal(Number(column.position), 0);
+  const second = await get<{ name: string }>("select name from lists where position = 1");
+  assert.equal(second?.name, "On Order Sheet");
+
+  await run("update cards set list_id = ? where id = ?", [column.id, "card-helen"]);
+  await run("update lists set name = ? where id = ?", ["New Work Orders", column.id]);
+  const { renameVerifiedOrdersList } = await import("./board-maintenance");
+  assert.equal(await renameVerifiedOrdersList(), true);
+  const renamed = await get<{ id: string; name: string; position: number }>(
+    "select id, name, position from lists where id = ?",
+    [column.id],
+  );
+  assert.equal(renamed?.id, column.id);
+  assert.equal(renamed?.name, "Verified Orders");
+  assert.equal(Number(renamed?.position), 0);
+  const helen = await get<{ list_id: string }>("select list_id from cards where id = ?", ["card-helen"]);
+  assert.equal(helen?.list_id, column.id);
+  assert.equal(await renameVerifiedOrdersList(), false);
+
+  await run("update lists set name = ? where id = ?", ["New Work Orders", column.id]);
+  await run("insert into lists (id, name, position, kind) values (?, ?, ?, ?)", [
+    "list-verified-orders-dup",
+    "Verified Orders",
+    50,
+    "production",
+  ]);
+  await run("update cards set list_id = ? where id = ?", ["list-verified-orders-dup", "card-helen"]);
+  assert.equal(await renameVerifiedOrdersList(), true);
+  const kept = await get<{ id: string; name: string; position: number }>(
+    "select id, name, position from lists where name = ?",
+    ["Verified Orders"],
+  );
+  assert.equal(kept?.id, column.id);
+  assert.equal(Number(kept?.position), 0);
+  const helenAfter = await get<{ list_id: string }>("select list_id from cards where id = ?", ["card-helen"]);
+  assert.equal(helenAfter?.list_id, column.id);
+  assert.equal(await get("select id from lists where id = ?", ["list-verified-orders-dup"]), undefined);
+  const listCount = await get<{ n: number }>("select count(*) as n from lists");
+  assert.equal(Number(listCount?.n), 19);
+  assert.equal((await get<{ name: string }>("select name from lists where position = 1"))?.name, "On Order Sheet");
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { COMPLETED_LIST_NAME } from "./board-lists";
+import { COMPLETED_LIST_NAME, canonicalListName, sameListName } from "./board-lists";
 import { CardError } from "./board-types";
 import { all, transaction, type Tx } from "./db";
 import { formatSyncStamp } from "./format";
@@ -93,9 +93,11 @@ export function parseAckBody(body: unknown): AckInput[] {
 }
 
 export function crossingDirection(fromList: string, toList: string): SyncDirection | null {
-  if (fromList === toList) return null;
-  if (toList === COMPLETED_LIST_NAME) return "completed";
-  if (fromList === COMPLETED_LIST_NAME) return "reverted";
+  const from = canonicalListName(fromList);
+  const to = canonicalListName(toList);
+  if (from === to) return null;
+  if (to === COMPLETED_LIST_NAME) return "completed";
+  if (from === COMPLETED_LIST_NAME) return "reverted";
   return null;
 }
 
@@ -117,21 +119,23 @@ export function planLifesaverSync(args: {
 }): SyncChange {
   const workOrder = args.workOrderNumber?.trim() || null;
   if (!workOrder) return { kind: "none" };
-  if (args.fromList === args.toList) return { kind: "none" };
+  const fromList = canonicalListName(args.fromList);
+  const toList = canonicalListName(args.toList);
+  if (fromList === toList) return { kind: "none" };
 
-  const desired = crossingDirection(args.fromList, args.toList);
+  const desired = crossingDirection(fromList, toList);
   const pending = args.pending;
 
   if (!desired) {
     if (!pending || pending.cardId !== args.cardId || pending.direction !== "reverted") return { kind: "none" };
-    if (pending.toList === args.toList) return { kind: "none" };
+    if (sameListName(pending.toList, toList)) return { kind: "none" };
     return {
       kind: "upsert",
       id: pending.id,
       cardId: args.cardId,
       direction: "reverted",
-      fromList: pending.fromList,
-      toList: args.toList,
+      fromList: canonicalListName(pending.fromList),
+      toList,
       resetError: true,
     };
   }
@@ -146,7 +150,7 @@ export function planLifesaverSync(args: {
       id: pending?.id ?? null,
       cardId: kept,
       direction: "completed",
-      fromList: pending?.direction === "completed" ? pending.fromList : args.fromList,
+      fromList: pending?.direction === "completed" ? canonicalListName(pending.fromList) : fromList,
       toList: COMPLETED_LIST_NAME,
       resetError: !pending || pending.direction !== "completed" || pending.cardId !== kept,
     };
@@ -163,8 +167,8 @@ export function planLifesaverSync(args: {
   const changed =
     !pending ||
     pending.direction !== desired ||
-    pending.toList !== args.toList ||
-    pending.fromList !== args.fromList ||
+    !sameListName(pending.toList, toList) ||
+    !sameListName(pending.fromList, fromList) ||
     pending.cardId !== args.cardId;
 
   return {
@@ -172,8 +176,8 @@ export function planLifesaverSync(args: {
     id: pending?.id ?? null,
     cardId: args.cardId,
     direction: desired,
-    fromList: args.fromList,
-    toList: args.toList,
+    fromList,
+    toList,
     resetError: changed,
   };
 }
@@ -241,7 +245,9 @@ export async function recordLifesaverListChange(
   tx: Tx,
   args: { cardId: string; fromList: string; toList: string },
 ): Promise<void> {
-  if (args.fromList === args.toList) return;
+  const fromList = canonicalListName(args.fromList);
+  const toList = canonicalListName(args.toList);
+  if (fromList === toList) return;
   const cards = await tx.all<{ work_order_number: string | null }>(
     "select work_order_number from cards where id = ?",
     [args.cardId],
@@ -271,7 +277,7 @@ export async function recordLifesaverListChange(
     [workOrder],
   );
   const stillCompleted =
-    args.fromList === COMPLETED_LIST_NAME && args.toList !== COMPLETED_LIST_NAME
+    fromList === COMPLETED_LIST_NAME && toList !== COMPLETED_LIST_NAME
       ? await tx.all<{ id: string }>(
           `select cards.id from cards
            join lists on lists.id = cards.list_id
@@ -295,8 +301,8 @@ export async function recordLifesaverListChange(
   const plan = planLifesaverSync({
     cardId: args.cardId,
     workOrderNumber: workOrder,
-    fromList: args.fromList,
-    toList: args.toList,
+    fromList,
+    toList,
     pending,
     lastSyncedDirection: asDirection(doneRows[0]?.direction),
     stillCompletedCardId: stillCompleted[0]?.id ?? null,

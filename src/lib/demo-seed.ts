@@ -79,7 +79,7 @@ const CARDS: SeedCard[] = [
   },
   {
     id: "card-maya",
-    list: "New Work Orders",
+    list: "Verified Orders",
     customerName: "Maya Ellison",
     phone: "303-555-0148",
     workOrderNumber: "51002",
@@ -115,7 +115,7 @@ const CARDS: SeedCard[] = [
   },
   {
     id: "card-theo",
-    list: "New Work Orders",
+    list: "Verified Orders",
     customerName: "Theo Brennan",
     phone: "720-555-0116",
     workOrderNumber: "51044",
@@ -143,7 +143,7 @@ const CARDS: SeedCard[] = [
       { author: BOT_NAME, body: "Loaded from Lifesaver after verification. Frame and glass still need a human stock check.", at: "2026-11-18T15:05:00.000Z" },
     ],
     activity: [
-      { actor: BOT_NAME, kind: "created", summary: "Masten Orders bot created this card in New Work Orders.", at: "2026-11-18T15:04:00.000Z" },
+      { actor: BOT_NAME, kind: "created", summary: "Masten Orders bot created this card in Verified Orders.", at: "2026-11-18T15:04:00.000Z" },
     ],
     createdAt: "2026-11-18T15:04:00.000Z",
   },

@@ -40,6 +40,8 @@ describe("active work orders", () => {
       assert.equal(isActiveWorkOrder(list.kind, false), list.kind === "production");
       assert.equal(isActiveWorkOrder(list.kind, true), false);
     }
+    assert.equal(LISTS[0]?.name, "Verified Orders");
+    assert.equal(LISTS[1]?.name, "On Order Sheet");
     assert.deepEqual(activeWorkOrderRule().doneLists, [...DONE_LIST_NAMES]);
     assert.match(activeWorkOrderRule().summary, /Completed 🎊/);
     assert.match(activeWorkOrderRule().summary, /Ready to be Archived/);
@@ -92,7 +94,7 @@ describe("mats in use", () => {
       pieceIndex: 2,
       pieceCount: 3,
       finishedSize: "36x50",
-      listName: "New Work Orders",
+      listName: "Verified Orders",
     }),
     row({
       cardId: "card-done",
@@ -190,7 +192,7 @@ describe("mats in use", () => {
     );
     assert.equal(b8471?.inUse, true);
     assert.equal(b8471?.cards[0]?.customerName, "Owen Blake");
-    assert.equal(b8471?.cards[0]?.list, "New Work Orders");
+    assert.equal(b8471?.cards[0]?.list, "Verified Orders");
     assert.equal(b8471?.cards[0]?.finishedSize, "36x50");
     assert.equal(b8471?.cards[0]?.materials[0]?.itemCode, "B-8471");
     assert.equal(b8471?.cards[0]?.materials[0]?.status, "Here");

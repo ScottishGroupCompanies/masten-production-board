@@ -4,7 +4,7 @@ import path from "path";
 import { before, describe, test } from "node:test";
 import { COMPLETED_LIST_NAME } from "./board-lists";
 import { formatSyncStamp } from "./format";
-import { lifesaverNote, planLifesaverSync, type OpenSyncEvent } from "./lifesaver-sync";
+import { crossingDirection, lifesaverNote, planLifesaverSync, type OpenSyncEvent } from "./lifesaver-sync";
 
 delete process.env.CLOUDFLARE_ACCOUNT_ID;
 delete process.env.CLOUDFLARE_D1_DATABASE_ID;
@@ -41,6 +41,46 @@ describe("Lifesaver status sync", { concurrency: 1 }, () => {
       "Lifesaver: failed: Lifesaver timed out",
     );
     assert.equal(lifesaverNote({ pending: false, pendingError: null, syncedDirection: "reverted", syncedAt: "2026-12-10T22:05:00.000Z" }), null);
+    assert.equal(crossingDirection("New Work Orders", "Verified Orders"), null);
+    assert.equal(crossingDirection("Verified Orders", COMPLETED), "completed");
+    assert.equal(crossingDirection("New Work Orders", COMPLETED), "completed");
+    assert.equal(crossingDirection(COMPLETED, "New Work Orders"), "reverted");
+    assert.deepEqual(
+      planLifesaverSync({
+        cardId: "card-1",
+        workOrderNumber: "100",
+        fromList: "New Work Orders",
+        toList: "Verified Orders",
+        pending: null,
+        lastSyncedDirection: null,
+      }),
+      { kind: "none" },
+    );
+    const entered = planLifesaverSync({
+      cardId: "card-1",
+      workOrderNumber: "100",
+      fromList: "New Work Orders",
+      toList: COMPLETED,
+      pending: null,
+      lastSyncedDirection: null,
+    });
+    assert.equal(entered.kind, "upsert");
+    if (entered.kind === "upsert") {
+      assert.equal(entered.direction, "completed");
+      assert.equal(entered.fromList, "Verified Orders");
+      assert.equal(entered.toList, COMPLETED);
+    }
+    assert.deepEqual(
+      planLifesaverSync({
+        cardId: "card-1",
+        workOrderNumber: "100",
+        fromList: "Matting",
+        toList: "Verified Orders",
+        pending: { id: "evt-old", cardId: "card-1", direction: "reverted", fromList: COMPLETED, toList: "New Work Orders" },
+        lastSyncedDirection: "completed",
+      }),
+      { kind: "none" },
+    );
 
     const pending: OpenSyncEvent = { id: "evt-1", cardId: "card-1", direction: "completed", fromList: "Matting", toList: COMPLETED };
     assert.deepEqual(
@@ -232,6 +272,12 @@ describe("Lifesaver status sync", { concurrency: 1 }, () => {
       },
       actor,
     );
+    assert.equal(other.listName, "Verified Orders");
+    const fresh = await createWorkCard(
+      { customerName: "Fresh Intake", workOrderNumber: "26599", invoiceNumber: "20999", ensureDefaults: true },
+      actor,
+    );
+    assert.equal(fresh.listName, "Verified Orders");
     await saveOrder([{ listId: listId(COMPLETED), cardIds: [other.id] }], actor);
     pending = await listPendingLifesaverSync();
     assert.equal(pending.length, 1);

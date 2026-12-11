@@ -11,7 +11,7 @@ import { formatStamp } from "./format";
 import { ORDER_PLACED, NEW_WORK_ORDERS, placementDecision, placementNote } from "./order-placement";
 import { applyInvoiceNumbering } from "./invoice-numbering";
 import { recordLifesaverListChange } from "./lifesaver-sync";
-import { COMPLETED_LIST_NAME } from "./board-lists";
+import { COMPLETED_LIST_NAME, canonicalListName } from "./board-lists";
 import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, resolveDimensions } from "./stock";
 
 async function activity(tx: Tx, cardId: string, actor: Actor, kind: string, summary: string) {
@@ -66,7 +66,7 @@ async function resolveList(tx: Tx, listName?: string, listId?: string) {
     if (!row[0]) throw new CardError("That list does not exist.", 404);
     return row[0];
   }
-  const name = listName || NEW_WORK_ORDERS;
+  const name = canonicalListName(listName || NEW_WORK_ORDERS);
   const row = await tx.all<{ id: string; name: string }>("select id, name from lists where name = ?", [name]);
   if (!row[0]) {
     const names = await tx.all<{ name: string }>("select name from lists order by position");

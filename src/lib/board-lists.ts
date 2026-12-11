@@ -1,3 +1,5 @@
+import { NEW_WORK_ORDERS_ALIAS, VERIFIED_ORDERS } from "@/data/board-schema";
+
 /** Column David calls "Re-do's". Older boards used "Jersey Re-Do's" or "Jersey Reduce". */
 export const REDO_LIST_NAME = "Re-do's";
 
@@ -52,4 +54,22 @@ export function isRemovedList(name: string): boolean {
 export function isRedoAlias(name: string): boolean {
   const key = listKey(name);
   return key === "jersey reduce" || key === "jersey re dos" || key === "jersey redos" || key === "jersey redo" || key === "jersey re do";
+}
+
+/** Trello and older intake calls still say New Work Orders. The stored column is Verified Orders. */
+export function isNewWorkOrdersAlias(name: string): boolean {
+  return listKey(name) === listKey(NEW_WORK_ORDERS_ALIAS);
+}
+
+export function isVerifiedOrdersList(name: string): boolean {
+  return listKey(name) === listKey(VERIFIED_ORDERS) || isNewWorkOrdersAlias(name);
+}
+
+/** Stored column name. New Work Orders and Verified Orders both become Verified Orders. */
+export function canonicalListName(name: string): string {
+  return isVerifiedOrdersList(name) ? VERIFIED_ORDERS : name;
+}
+
+export function sameListName(a: string, b: string): boolean {
+  return canonicalListName(a) === canonicalListName(b);
 }
