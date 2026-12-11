@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { CUSTOM_FIELDS, LABELS, LISTS, slugId } from "@/data/board-schema";
-import { canonicalizeOrderPlacedStatus, foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeProductionChecklists, removeUnusedLists, renameRedoList } from "./board-maintenance";
+import { canonicalizeOrderPlacedStatus, foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeProductionChecklists, removeUnusedLists, renameRedoList, renameVerifiedOrdersList } from "./board-maintenance";
 import { renumberSharedInvoices } from "./invoice-numbering";
 import { displayNameFromEmail, serverAllowlist } from "./allowlist";
 import { assertProductionConfig } from "./config";
@@ -98,6 +98,7 @@ export function ensureDatabase(): Promise<void> {
     if (process.env.NEXT_PHASE !== "phase-production-build") assertProductionConfig();
     await migrate();
     await renameRedoList();
+    await renameVerifiedOrdersList();
     await seedCatalog();
     await removeUnusedLists();
     await removeProductionChecklists();

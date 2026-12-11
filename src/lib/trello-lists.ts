@@ -1,4 +1,4 @@
-import { COMPLETED_LIST_NAME, REDO_LIST_NAME, isRedoAlias, isRemovedList, listKey } from "./board-lists";
+import { COMPLETED_LIST_NAME, REDO_LIST_NAME, isNewWorkOrdersAlias, isRedoAlias, isRemovedList, isVerifiedOrdersList, listKey } from "./board-lists";
 import { CardError } from "./board-types";
 
 export const ARCHIVE_LIST_NAME = "Ready to be Archived";
@@ -34,6 +34,12 @@ export function mapImportedList(requested: string | undefined, lists: ShopList[]
   if (isRedoAlias(name)) {
     const redo = lists.find((list) => list.name === REDO_LIST_NAME);
     if (redo) return { listId: redo.id, listName: redo.name, archived, unmatched: false };
+  }
+  if (isNewWorkOrdersAlias(name)) {
+    const verified =
+      lists.find((list) => isVerifiedOrdersList(list.name) && !isNewWorkOrdersAlias(list.name)) ??
+      lists.find((list) => isVerifiedOrdersList(list.name));
+    if (verified) return { listId: verified.id, listName: verified.name, archived, unmatched: false };
   }
   const key = listKey(name);
   if (key === "archive" || key === "archived" || key.startsWith("archive ") || key.endsWith(" archived")) {

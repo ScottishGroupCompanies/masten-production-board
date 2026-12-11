@@ -37,7 +37,12 @@ export const LISTS: { name: string; kind: ListKind }[] = liveBoard.lists.map((na
   kind: DONE_LISTS.has(name) ? "done" : UTILITY_LISTS.has(name) ? "utility" : "production",
 }));
 
-export const NEW_WORK_ORDERS = "New Work Orders";
+/** Column where verified orders land. This is the name stored on the list. */
+export const VERIFIED_ORDERS = "Verified Orders";
+/** Older name for that column, still used by Trello and earlier intake calls. */
+export const NEW_WORK_ORDERS_ALIAS = "New Work Orders";
+/** Intake column. The value is the stored name, Verified Orders. */
+export const NEW_WORK_ORDERS = VERIFIED_ORDERS;
 /** Shop column for jobs whose materials are all on order or in house. */
 export const ORDER_PLACED = "Order(s) Placed";
 

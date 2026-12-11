@@ -1,4 +1,4 @@
-import { listKey } from "./board-lists";
+import { isNewWorkOrdersAlias, isVerifiedOrdersList, listKey } from "./board-lists";
 import { CardError } from "./board-types";
 import type { SqlArg } from "./d1";
 
@@ -26,7 +26,11 @@ export function matchListName<T extends { name: string }>(lists: T[], query: str
   const key = listKey(trimmed);
   if (!key) return null;
   const loose = lists.filter((list) => listKey(list.name) === key);
-  return loose.length === 1 ? loose[0] : null;
+  if (loose.length === 1) return loose[0];
+  if (loose.length > 1) return null;
+  if (!isNewWorkOrdersAlias(trimmed)) return null;
+  const verified = lists.filter((list) => isVerifiedOrdersList(list.name));
+  return verified.length === 1 ? verified[0] : null;
 }
 
 /**

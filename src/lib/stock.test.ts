@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseStatus, statusLabel, statusShort } from "@/data/board-schema";
 import { foldFilletInputs } from "./fillets";
-import { ORDER_PLACED, placementDecision } from "./order-placement";
+import { ORDER_PLACED, placementDecision, placementNote } from "./order-placement";
 import { canEditBoard, isDiscontinuedPath } from "./access";
 import { isRedoAlias, isRemovedList, listKey } from "./board-lists";
 import { tidyContact } from "./contact";
@@ -31,6 +31,7 @@ describe("retired lists", () => {
     assert.equal(isRemovedList("Estimate/Quote"), true);
     assert.equal(isRemovedList("Estimates/Quotes"), true);
     assert.equal(isRemovedList("New Work Orders"), false);
+    assert.equal(isRemovedList("Verified Orders"), false);
     assert.equal(isRemovedList("Re-do's"), false);
     assert.equal(isRemovedList("Stalled"), false);
     assert.equal(listKey("Past Due - PRIORITY"), "past due priority");
@@ -229,7 +230,7 @@ describe("dimensions and contact", () => {
 });
 
 describe("order placed move", () => {
-  test("moves a New Work Orders card only when every material is accounted for", () => {
+  test("moves a Verified Orders card only when every material is accounted for", () => {
     const lines = [
       { kind: "frame", stockStatus: "ordered" },
       { kind: "top_mat", stockStatus: "in_stock" },
@@ -237,7 +238,10 @@ describe("order placed move", () => {
       { kind: "glazing", stockStatus: "needs_human_check" },
       { kind: "backing", stockStatus: "not_in_stock" },
     ];
+    assert.equal(placementDecision({ listName: "Verified Orders", autoOrderPlaced: false, lines }), "place");
     assert.equal(placementDecision({ listName: "New Work Orders", autoOrderPlaced: false, lines }), "place");
+    assert.match(placementNote("place"), /Verified Orders/);
+    assert.match(placementNote("return"), /Verified Orders/);
     assert.equal(ORDER_PLACED, "Order(s) Placed");
     assert.equal(
       placementDecision({

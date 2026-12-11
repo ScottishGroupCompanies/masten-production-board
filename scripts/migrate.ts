@@ -21,6 +21,7 @@ async function main() {
 
   console.log("Migration finished. Cards were deleted only from the six retired lists.");
   console.log("Retired names: Measure Stacked Frame, Past Due - PRIORITY, Reed Projects, New List, Text Messages, Estimates/Quotes.");
+  console.log("New Work Orders is renamed to Verified Orders when that list is still stored under the old name. The list id and position stay the same.");
   console.log(`lists ${Number(lists?.n ?? 0)}`);
   console.log(`labels ${Number(labels?.n ?? 0)}`);
   console.log(`custom fields ${Number(fields?.n ?? 0)}`);

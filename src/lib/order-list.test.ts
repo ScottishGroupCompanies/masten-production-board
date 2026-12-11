@@ -22,6 +22,9 @@ describe("order list filters", () => {
     assert.equal(matchListName(LISTS, "COMPLETED")?.name, "Completed 🎊");
     assert.equal(matchListName(LISTS, "ready to be archived")?.name, "Ready to be Archived");
     assert.equal(matchListName(LISTS, "Order(s) Placed")?.name, "Order(s) Placed");
+    assert.equal(matchListName(LISTS, "Verified Orders")?.name, "Verified Orders");
+    assert.equal(matchListName(LISTS, "New Work Orders")?.name, "Verified Orders");
+    assert.equal(matchListName(LISTS, "new work orders")?.name, "Verified Orders");
     assert.equal(matchListName(LISTS, "not a column"), null);
     assert.equal(matchListName([{ name: "A B" }, { name: "A-B" }], "A/B"), null);
   });

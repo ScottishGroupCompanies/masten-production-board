@@ -4,7 +4,7 @@ import { parseTrelloTitle } from "./trello-title";
 import { mapImportedList } from "./trello-lists";
 
 const lists = [
-  { id: "new", name: "New Work Orders" },
+  { id: "new", name: "Verified Orders" },
   { id: "redo", name: "Re-do's" },
   { id: "mat", name: "Matting" },
   { id: "done", name: "Completed 🎊" },
@@ -61,6 +61,17 @@ describe("Trello list mapping", () => {
   test("renames Jersey lists onto Re-do's", () => {
     assert.equal(mapImportedList("Jersey Re-Do's", lists, false).listName, "Re-do's");
     assert.equal(mapImportedList("Jersey Reduce", lists, false).listId, "redo");
+  });
+
+  test("maps Trello New Work Orders onto Verified Orders", () => {
+    const mapped = mapImportedList("New Work Orders", lists, false);
+    assert.equal(mapped.listId, "new");
+    assert.equal(mapped.listName, "Verified Orders");
+    assert.equal(mapped.archived, false);
+    assert.equal(mapped.unmatched, false);
+    assert.equal(mapImportedList("new work orders", lists, true).listId, "new");
+    assert.equal(mapImportedList("Verified Orders", lists, false).listName, "Verified Orders");
+    assert.equal(lists.length, 5);
   });
 
   test("parks retired and unknown lists in the archive without a new column", () => {

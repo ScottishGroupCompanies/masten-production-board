@@ -353,7 +353,7 @@ describe("historical import", { concurrency: 1 }, () => {
       "select lists.name as list_name, cards.origin from cards join lists on lists.id = cards.list_id where cards.id = ?",
       [openId],
     );
-    assert.equal(stayed?.list_name, "New Work Orders");
+    assert.equal(stayed?.list_name, "Verified Orders");
     assert.equal(stayed?.origin, "trello");
 
     await upsertOrder({
@@ -366,7 +366,7 @@ describe("historical import", { concurrency: 1 }, () => {
     assert.equal(claimed?.customer_name, "Live Claim");
     assert.equal(claimed?.origin, "live");
     const claimedList = await get<Row>("select lists.name as list_name from cards join lists on lists.id = cards.list_id where cards.id = ?", [openId]);
-    assert.equal(claimedList?.list_name, "New Work Orders");
+    assert.equal(claimedList?.list_name, "Verified Orders");
     const afterClaim = await importHistory({
       cards: [
         {

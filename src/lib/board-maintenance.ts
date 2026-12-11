@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
-import { CUSTOM_FIELD_KIND, parseStatus, type MaterialKind } from "@/data/board-schema";
+import { CUSTOM_FIELD_KIND, VERIFIED_ORDERS, parseStatus, type MaterialKind } from "@/data/board-schema";
 import { isFilletFieldName, isFilletKind } from "./fillets";
-import { isRedoAlias, isRemovedList, REDO_LIST_NAME } from "./board-lists";
+import { isNewWorkOrdersAlias, isRedoAlias, isRemovedList, REDO_LIST_NAME } from "./board-lists";
 import { discontinuedStemSet } from "./discontinued";
 import { all, run, transaction } from "./db";
 import { removeUpload } from "./storage";
@@ -24,6 +24,30 @@ export async function renameRedoList(): Promise<boolean> {
     return true;
   }
   await run("update lists set name = ? where id = ?", [REDO_LIST_NAME, alias.id]);
+  return true;
+}
+
+/**
+ * Rename New Work Orders to Verified Orders without changing the list id or
+ * position, so cards stay in the column. A duplicate Verified Orders column is
+ * folded into the original row. Safe to run more than once.
+ */
+export async function renameVerifiedOrdersList(): Promise<boolean> {
+  const lists = await all<{ id: string; name: string }>("select id, name from lists");
+  const alias = lists.find((list) => isNewWorkOrdersAlias(list.name));
+  if (!alias) return false;
+  const current = lists.find((list) => list.name === VERIFIED_ORDERS);
+  if (current && current.id !== alias.id) {
+    await transaction(async (tx) => {
+      await tx.run("update cards set list_id = ? where list_id = ?", [alias.id, current.id]);
+      await tx.run("delete from lists where id = ?", [current.id]);
+      await tx.run("update lists set name = ? where id = ?", [VERIFIED_ORDERS, alias.id]);
+    });
+    console.log(`Renamed list "${alias.name}" to ${VERIFIED_ORDERS} (id ${alias.id}) and folded a duplicate column into it.`);
+    return true;
+  }
+  await run("update lists set name = ? where id = ?", [VERIFIED_ORDERS, alias.id]);
+  console.log(`Renamed list "${alias.name}" to ${VERIFIED_ORDERS} (id ${alias.id}).`);
   return true;
 }
 
