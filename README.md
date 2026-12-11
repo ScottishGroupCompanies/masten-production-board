@@ -36,11 +36,11 @@ Lists, labels, and custom fields are the live board export in `src/data/live-boa
 
 Each material has one status. The old Shop Status dropdown is part of that same list. Spelling variants that mean the same thing share one option (On Order, on_order, and Ordered are all Order Placed; VERIFY, Check Stock, and STATUS ? are Pending; every B.O. spelling is Backorder). The app does not read Google Sheets. Statuses change when someone sets them in the UI or when the intake API receives them. A daily stock check (below) is how the mats-in-stock sheet and the fillet sheet update existing cards.
 
-On startup, a Shop Status that is already saved replaces the inventory status on that material, then the value is cleared so it is not stored twice. Glass and foam ordering statuses become In Stock. A discontinued mat that is not physically here becomes **Discontinued – not in stock, needs attention**. If Shop Status was blank, the inventory status is kept. When intake sends both `stockStatus` and `shopStatus`, `stockStatus` wins. `shopStatus` is used only when `stockStatus` is omitted.
+Database setup copies a saved Shop Status onto that material, replacing the inventory status, then clears the Shop Status value so it is not stored twice. Glass and foam ordering statuses become In Stock. A discontinued mat that is not physically here becomes **Discontinued – not in stock, needs attention**. If Shop Status was blank, the inventory status is kept. When intake sends both `stockStatus` and `shopStatus`, `stockStatus` wins. `shopStatus` is used only when `stockStatus` is omitted.
 
 Frames start as **To Order** until someone marks that frame **In Stock**. Fillets and mats follow the sheets you post. Glass (`glazing`) and foam (`backing`, also accepted as `foam`) are shown on the card. A To Order or Order Placed status on glass or foam is stored as In Stock, and those lines never appear in To order. A discontinued mat never appears in To order. If it is not in stock it is flagged **Discontinued – not in stock, needs attention**.
 
-Six unused lists are removed on startup, and cards that are in those lists are deleted. Nothing else is deleted. The names David used, and the names stored on an older board, are:
+Six unused lists are removed during database setup, and cards that are in those lists are deleted. Nothing else is deleted. The names David used, and the names stored on an older board, are:
 
 | David’s name | Stored name |
 | --- | --- |
@@ -110,7 +110,7 @@ BOARD_VIEW_ONLY_EMAILS=
 
 `DATABASE_URL` is not required when those three Cloudflare variables are set. The Node.js server calls the D1 HTTP API (`/query` for reads, `/raw` for writes). Statements that must commit together are sent as one `{ "batch": [...] }` request, because that API has no interactive transaction. If the D1 variables are unset, a Turso `DATABASE_URL` plus `DATABASE_AUTH_TOKEN` still works.
 
-6. Import the repo and deploy. The server runs the same migration on boot.
+6. Import the repo and deploy. The server runs the same migration when the database is new, when the setup version or the catalog changes, or when `BOARD_FULL_ACCESS_EMAILS` or `BOARD_VIEW_ONLY_EMAILS` changes. A later cold start reads one `meta` row and does not repeat that work.
 7. You can also migrate from a machine that has the D1 variables, before or after deploy. This is safe to repeat and does not insert cards:
 
 ```bash
@@ -121,7 +121,7 @@ BOARD_FULL_ACCESS_EMAILS=person@example.com \
 npm run db:migrate
 ```
 
-`npm run db:migrate` prints list, label, field, user, and card counts, and the names of any retired lists it deleted. A new production database should report `cards 0`. Run it with the D1 variables set if you want the column cleanup before the next deploy. The same cleanup also runs when the server boots, so a normal Vercel deploy does it with the project’s D1 credentials. No other lists or cards are touched. The New Work Orders rename is part of that same boot step (`instrumentation.ts` calls `ensureDatabase`, and `npm run db:migrate` calls it too). It is one update of `lists.name` on the existing row. Cards keep their `list_id`.
+`npm run db:migrate` prints list, label, field, user, and card counts, and the names of any retired lists it deleted. A new production database should report `cards 0`. Run it with the D1 variables set if you want the column cleanup before the next deploy. The same cleanup runs during that migration, so a normal Vercel deploy does it with the project’s D1 credentials. No other lists or cards are touched. The New Work Orders rename is part of that migration (`instrumentation.ts` calls `ensureDatabase`, and `npm run db:migrate` calls it too). It is one update of `lists.name` on the existing row. Cards keep their `list_id`. After the migration is recorded for the current version and allowlist, another boot does not run it again.
 
 SQLite on the local disk does not persist on Vercel. D1 speaks the same SQL over HTTPS. When `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` are all set, new uploads go to that R2 bucket. Reads try R2 first, then Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set, then `data/uploads`. A file that already lives in Blob keeps the same storage key and still downloads. Deleting a card removes the object from R2 when R2 is configured and from Blob when the Blob token is set. A missing token for the other store does not fail the delete.
 

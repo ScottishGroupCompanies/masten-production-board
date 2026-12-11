@@ -1,11 +1,79 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { CUSTOM_FIELDS, LABELS, LISTS, slugId } from "@/data/board-schema";
 import { canonicalizeOrderPlacedStatus, foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeProductionChecklists, removeUnusedLists, renameRedoList, renameVerifiedOrdersList } from "./board-maintenance";
 import { renumberSharedInvoices } from "./invoice-numbering";
 import { displayNameFromEmail, serverAllowlist } from "./allowlist";
 import { assertProductionConfig } from "./config";
-import { ensureReady, migrate, transaction } from "./db";
+import { get, migrate, run, transaction } from "./db";
 import { RETIRED_PASSWORD_HASH } from "./users";
+
+/**
+ * Bump when `migrate()` or a one-time maintenance pass changes.
+ * Lists, labels, custom fields, and the allowlist env vars are already part
+ * of the ready token, so those changes re-run setup without a bump.
+ * A cold start whose stored token matches reads one meta row and stops.
+ */
+export const DATABASE_SETUP_VERSION = "1";
+export const DATABASE_READY_META_KEY = "database_ready";
+
+const READY_MARKER_SQL = "select value from meta where key = ?";
+
+export function isMissingSchemaError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /no such table/i.test(message);
+}
+
+function catalogFingerprint(): string {
+  const body = JSON.stringify({
+    lists: LISTS.map((list) => [list.name, list.kind]),
+    labels: LABELS.map((label) => [label.name, label.color]),
+    fields: CUSTOM_FIELDS.map((field) => [field.name, field.type, field.options]),
+  });
+  return createHash("sha256").update(body).digest("hex").slice(0, 16);
+}
+
+/** Version, catalog, and allowlist. Email order does not change the token. */
+export function databaseReadyToken(): string {
+  const { full, view } = serverAllowlist();
+  return [
+    DATABASE_SETUP_VERSION,
+    catalogFingerprint(),
+    [...full].sort().join(","),
+    [...view].sort().join(","),
+  ].join("\n");
+}
+
+async function readReadyMarker(): Promise<string | null> {
+  try {
+    const row = await get<{ value: string }>(READY_MARKER_SQL, [DATABASE_READY_META_KEY]);
+    return row?.value ?? null;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return null;
+    throw error;
+  }
+}
+
+async function writeReadyMarker(token: string): Promise<void> {
+  await run(
+    `insert into meta (key, value) values (?, ?)
+     on conflict(key) do update set value = excluded.value`,
+    [DATABASE_READY_META_KEY, token],
+  );
+}
+
+async function setupDatabase(): Promise<void> {
+  await migrate();
+  await renameRedoList();
+  await renameVerifiedOrdersList();
+  await seedCatalog();
+  await removeUnusedLists();
+  await removeProductionChecklists();
+  await mergeShopStatuses();
+  await foldFilletsIntoMaterials();
+  await canonicalizeOrderPlacedStatus();
+  await normalizePackMaterials();
+  await renumberSharedInvoices();
+}
 
 export async function seedCatalog(): Promise<{ adminCreated: boolean }> {
   if (LISTS.length !== 19) throw new Error(`Expected 19 lists, found ${LISTS.length}`);
@@ -93,19 +161,33 @@ export async function seedCatalog(): Promise<{ adminCreated: boolean }> {
   return { adminCreated };
 }
 
+let generation = 0;
+let applied: { token: string; promise: Promise<void> } | null = null;
+
+export function resetDatabaseStartupForTests(): void {
+  generation += 1;
+  applied = null;
+}
+
+async function applyDatabase(token: string, generationAtStart: number): Promise<void> {
+  if (process.env.NEXT_PHASE !== "phase-production-build") assertProductionConfig();
+  if (generation !== generationAtStart) return;
+  const stored = await readReadyMarker();
+  if (stored === token) return;
+  if (generation !== generationAtStart) return;
+  await setupDatabase();
+  if (generation !== generationAtStart) return;
+  await writeReadyMarker(token);
+}
+
 export function ensureDatabase(): Promise<void> {
-  return ensureReady(async () => {
-    if (process.env.NEXT_PHASE !== "phase-production-build") assertProductionConfig();
-    await migrate();
-    await renameRedoList();
-    await renameVerifiedOrdersList();
-    await seedCatalog();
-    await removeUnusedLists();
-    await removeProductionChecklists();
-    await mergeShopStatuses();
-    await foldFilletsIntoMaterials();
-    await canonicalizeOrderPlacedStatus();
-    await normalizePackMaterials();
-    await renumberSharedInvoices();
+  const token = databaseReadyToken();
+  if (applied?.token === token) return applied.promise;
+  const generationAtStart = ++generation;
+  const promise = applyDatabase(token, generationAtStart).catch((error) => {
+    if (applied?.promise === promise) applied = null;
+    throw error;
   });
+  applied = { token, promise };
+  return promise;
 }
