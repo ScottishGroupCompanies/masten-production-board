@@ -45,12 +45,30 @@ function localPath(): string {
   return path.join(process.cwd(), "data", name);
 }
 
+type NodeSqliteModule = {
+  DatabaseSync: new (filename: string) => LocalDatabase;
+};
+
+async function loadNodeSqlite(): Promise<NodeSqliteModule> {
+  const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  if (agent === "Cloudflare-Workers") {
+    throw new Error(
+      "Local SQLite is not available on Cloudflare Workers. Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, and CLOUDFLARE_D1_API_TOKEN.",
+    );
+  }
+  // Indirect import so the OpenNext esbuild pass does not resolve node:sqlite.
+  // Workers do not provide that module. Local Node (next dev and tests) still loads it.
+  const specifier = ["node", "sqlite"].join(":");
+  const load = new Function("specifier", "return import(specifier)") as (
+    specifier: string,
+  ) => Promise<NodeSqliteModule>;
+  return load(specifier);
+}
+
 async function openLocal(): Promise<LocalDatabase> {
   const file = localPath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const imported = (await import("node:sqlite")) as {
-    DatabaseSync: new (filename: string) => LocalDatabase;
-  };
+  const imported = await loadNodeSqlite();
   const db = new imported.DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA foreign_keys = ON");

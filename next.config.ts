@@ -22,3 +22,10 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+
+// `next dev` only. The app talks to D1 and R2 over HTTPS, so this is not
+// required for the Vercel build. Skip it for `next build` so Vercel does not
+// start a local Workers runtime while loading this file.
+if (process.argv.includes("dev")) {
+  void import("@opennextjs/cloudflare").then(({ initOpenNextCloudflareForDev }) => initOpenNextCloudflareForDev());
+}

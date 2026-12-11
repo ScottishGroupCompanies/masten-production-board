@@ -149,6 +149,57 @@ Leave the bucket private. `R2_PUBLIC_URL` is optional. When it is unset, a signe
 
 Do not run `npm run db:seed:demo` against the production database.
 
+## Deploy on Cloudflare Workers
+
+Vercel stays the live host until cutover. The Worker name is `masten-production-board`. `wrangler.jsonc` does not bind `board.mastenonline.com`, so a deploy does not take that hostname from Vercel. The Worker is reached on its `workers.dev` URL until the route below is added.
+
+`npm run build` is still `next build` and is what Vercel runs. The Cloudflare scripts run that build, then package the Worker with `@opennextjs/cloudflare`. A dry-run of this bundle is about 3.6 MiB gzipped, which fits the Workers Paid plan (10 MiB) and is over the Free plan limit (3 MiB).
+
+```bash
+npm run build:cf
+npm run preview:cf
+npm run deploy:cf
+```
+
+`deploy:cf` passes `--keep-vars`, so variables already stored on the Worker are kept. Put secrets in the Cloudflare dashboard or with `npx wrangler secret put NAME`. Do not commit them.
+
+Clerk stays in `src/proxy.ts`. `@opennextjs/cloudflare` 1.21 bundles that Next.js 16 proxy as Node.js middleware and warns that this support is experimental. The build still completes, and the proxy still skips `/api/intake`, `/api/webhooks`, and `/api/cron`. Do not add `src/middleware.ts`. Next.js 16 fails the build when both files exist.
+
+Storage and the database are unchanged. The Worker does not use a D1 or R2 binding. It still calls the D1 HTTP API (`CLOUDFLARE_D1_*`), the R2 S3 API (`R2_*`), and Vercel Blob (`BLOB_READ_WRITE_TOKEN`) so attachments that are still in Blob keep opening. This deploy does not copy those objects and does not change the schema.
+
+`npm run build` and `npm run build:cf` do not need production secrets. Pages are dynamic, and this app reads env with `process.env[name]`. The Worker bundle keeps those reads, including Clerk's `process.env.CLERK_SECRET_KEY` and `process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. OpenNext copies the Worker env onto `process.env` before the proxy runs. Nothing in this build is inlined from those names, so a missing build-time value does not bake in an empty key.
+
+Build time: none.
+
+Runtime (Worker variables or secrets, same names as Vercel):
+
+| Variable | Required |
+| --- | --- |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Yes, for sign-in |
+| `CLERK_SECRET_KEY` | Yes, for sign-in |
+| `CLOUDFLARE_ACCOUNT_ID` | Yes, with the two D1 variables |
+| `CLOUDFLARE_D1_DATABASE_ID` | Yes |
+| `CLOUDFLARE_D1_API_TOKEN` | Yes. D1 Edit |
+| `R2_ACCOUNT_ID` | Yes, with the other three R2 variables, unless Blob is the only store |
+| `R2_ACCESS_KEY_ID` | Yes when R2 is used |
+| `R2_SECRET_ACCESS_KEY` | Yes when R2 is used |
+| `R2_BUCKET_NAME` | Yes when R2 is used |
+| `R2_PUBLIC_URL` | Optional |
+| `BLOB_READ_WRITE_TOKEN` | Keep it so existing Blob attachments still open. Required in production only when R2 is unset |
+| `INTAKE_API_KEY` | Yes |
+| `BOARD_FULL_ACCESS_EMAILS` | Optional |
+| `BOARD_VIEW_ONLY_EMAILS` | Optional |
+
+`DATABASE_URL` and `DATABASE_AUTH_TOKEN` (or `TURSO_AUTH_TOKEN`) are only the Turso fallback, and only when the three D1 variables are unset. Production should set the D1 variables.
+
+Local Worker preview reads Next env files. Create a gitignored `.dev.vars` with `NEXTJS_ENV=development` so preview loads `.env.local`.
+
+When DNS should move, add this to `wrangler.jsonc` and deploy. Also add `https://board.mastenonline.com` to the R2 bucket CORS origins.
+
+```jsonc
+"routes": [{ "pattern": "board.mastenonline.com", "custom_domain": true }]
+```
+
 ## Intake API
 
 Every call needs `Authorization: Bearer $INTAKE_API_KEY` or `X-API-Key`. Automated changes are logged as **Masten Orders bot**.
