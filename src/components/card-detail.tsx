@@ -22,7 +22,6 @@ import {
   renameCardFile,
   saveCard,
   saveWorkingNotes,
-  uploadCardFile,
 } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -37,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CUSTOM_FIELD_KIND, MATERIAL_KINDS, STOCK_STATUSES, kindLabel } from "@/data/board-schema";
 import { tidyContact } from "@/lib/contact";
+import { uploadBoardFile } from "@/lib/direct-upload-client";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
 
@@ -83,15 +83,20 @@ export function CardDetailView({
       return;
     }
     setUploading(kind);
-    const formData = new FormData();
-    formData.set("file", file);
-    formData.set("kind", kind);
-    const result = await uploadCardFile(card.id, formData);
-    setUploading(null);
-    if (!result.ok) toast.error(result.error ?? "Could not upload");
-    else {
-      toast.success(kind === "pdf" ? "PDF uploaded" : "Photo added");
-      router.refresh();
+    try {
+      const result = await uploadBoardFile(card.id, kind, {
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        body: file,
+      });
+      if (!result.ok) toast.error(result.error ?? "Could not upload");
+      else {
+        toast.success(kind === "pdf" ? "PDF uploaded" : "Photo added");
+        router.refresh();
+      }
+    } finally {
+      setUploading(null);
     }
   }
 

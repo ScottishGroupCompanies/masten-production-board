@@ -5,8 +5,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // Marketing accounts that open /users get forbidden() from the page.
     authInterrupts: true,
-    // Order PDFs can be multi-page scans. The app rejects anything over 20 MB;
-    // leave a little room for the multipart wrapper around that file.
+    // Small files still posted as JSON or multipart (contentBase64, order PDF form)
+    // stay under 20 MB. Direct uploads bypass this limit and PUT to storage.
     serverActions: { bodySizeLimit: "21mb" },
     proxyClientMaxBodySize: "21mb",
   },

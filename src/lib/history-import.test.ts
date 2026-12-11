@@ -398,4 +398,307 @@ describe("historical import", { concurrency: 1 }, () => {
     assert.ok(elena);
     assert.equal(elena?.orders.some((order) => order.workOrderNumber === "18440"), true);
   });
+
+  test("stores a direct upload at full size and does not attach it twice", async () => {
+    const { importHistory } = await import("./history-import");
+    const { POST: issue } = await import("../app/api/intake/uploads/route");
+    const { PUT: putBytes } = await import("../app/api/intake/uploads/put/route");
+    const { POST: register } = await import("../app/api/intake/uploads/register/route");
+    const { POST: staffIssue } = await import("../app/api/uploads/route");
+    const { get } = await import("./db");
+    const { readUpload } = await import("./storage");
+    const { simplePdf } = await import("./pdf");
+    const { createWorkCard, registerStoredFile } = await import("./writes");
+
+    const auth = { authorization: "Bearer dev-masten-intake-key", "content-type": "application/json" };
+    const denied = await issue(new Request("http://127.0.0.1:4471/api/intake/uploads", { method: "POST" }));
+    assert.equal(denied.status, 401);
+
+    const tooBig = await issue(
+      new Request("http://127.0.0.1:4471/api/intake/uploads", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          filename: "big.pdf",
+          size: 500 * 1024 * 1024 + 1,
+          mimeType: "application/pdf",
+          trelloId: "direct-too-big",
+        }),
+      }),
+    );
+    assert.equal(tooBig.status, 400);
+
+    const badType = await issue(
+      new Request("http://127.0.0.1:4471/api/intake/uploads", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ filename: "notes.txt", size: 4, mimeType: "text/plain", trelloId: "direct-text" }),
+      }),
+    );
+    assert.equal(badType.status, 400);
+
+    const pdf = simplePdf("direct", ["stored without the function body"]);
+    const issued = await issue(
+      new Request("http://127.0.0.1:4471/api/intake/uploads", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          filename: "direct-93001.pdf",
+          size: pdf.length,
+          mimeType: "application/pdf",
+          trelloId: "direct-trello",
+        }),
+      }),
+    );
+    assert.equal(issued.status, 200);
+    const target = (await issued.json()) as {
+      action: string;
+      storageKey: string;
+      token: string;
+      url: string | null;
+      upload: { method: string; url: string; headers: Record<string, string> };
+    };
+    assert.equal(target.action, "store");
+    assert.equal(target.url, null);
+    assert.equal(target.upload.method, "PUT");
+    assert.ok(target.upload.url.endsWith("/api/intake/uploads/put"));
+    assert.equal(target.upload.headers.authorization?.startsWith("Bearer "), true);
+
+    const unsigned = await putBytes(new Request(target.upload.url, { method: "PUT", body: new Uint8Array(pdf) }));
+    assert.equal(unsigned.status, 401);
+    const put = await putBytes(
+      new Request(target.upload.url, { method: "PUT", headers: target.upload.headers, body: new Uint8Array(pdf) }),
+    );
+    assert.equal(put.status, 204);
+
+    const imported = await importHistory(
+      {
+        cards: [
+          {
+            trelloId: "direct-trello",
+            customerName: "Direct Client",
+            workOrderNumber: "93001",
+            invoiceNumber: "93001",
+            list: "Matting",
+            attachments: [{ filename: "direct-93001.pdf", storageKey: target.storageKey, mimeType: "application/pdf" }],
+          },
+        ],
+      },
+      { fetch: async () => { throw new Error("direct upload was downloaded"); } },
+    );
+    assert.equal(imported.created, 1);
+    assert.equal(imported.results[0]?.attachments?.[0]?.action, "store");
+    const cardId = imported.results[0]?.cardId ?? "";
+    const row = await get<Row>("select storage_key, byte_size, mime_type from attachments where card_id = ? and filename = ?", [
+      cardId,
+      "direct-93001.pdf",
+    ]);
+    assert.equal(row?.storage_key, target.storageKey);
+    assert.equal(Number(row?.byte_size), pdf.length);
+    assert.equal(row?.mime_type, "application/pdf");
+    const bytes = await readUpload(String(row?.storage_key));
+    assert.equal(bytes.subarray(0, 5).toString("latin1"), "%PDF-");
+
+    const again = await importHistory(
+      {
+        cards: [
+          {
+            trelloId: "direct-trello",
+            customerName: "Direct Client",
+            attachments: [{ filename: "direct-93001.pdf", storageKey: target.storageKey, mimeType: "application/pdf" }],
+          },
+        ],
+      },
+      { fetch: async () => { throw new Error("direct upload was downloaded"); } },
+    );
+    assert.equal(again.updated, 1);
+    assert.equal(again.results[0]?.attachments?.[0]?.action, "replace");
+    const count = await get<{ n: number }>("select count(*) as n from attachments where card_id = ?", [cardId]);
+    assert.equal(Number(count?.n), 1);
+
+    const replaced = await issue(
+      new Request("http://127.0.0.1:4471/api/intake/uploads", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          filename: "direct-93001.pdf",
+          size: pdf.length,
+          mimeType: "application/pdf",
+          trelloId: "direct-trello",
+        }),
+      }),
+    );
+    const second = (await replaced.json()) as { action: string; storageKey: string; token: string };
+    assert.equal(second.action, "replace");
+    assert.equal(second.storageKey, target.storageKey);
+    const registered = await register(
+      new Request("http://127.0.0.1:4471/api/intake/uploads/register", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ token: second.token }),
+      }),
+    );
+    assert.equal(registered.status, 200);
+    const registeredBody = (await registered.json()) as { action: string };
+    assert.equal(registeredBody.action, "replace");
+    const stillOne = await get<{ n: number }>("select count(*) as n from attachments where card_id = ?", [cardId]);
+    assert.equal(Number(stillOne?.n), 1);
+
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const photo = await issue(
+      new Request("http://127.0.0.1:4471/api/intake/uploads", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          filename: "direct-note.png",
+          size: png.length,
+          mimeType: "image/png",
+          trelloId: "direct-trello",
+        }),
+      }),
+    );
+    const photoTarget = (await photo.json()) as {
+      storageKey: string;
+      token: string;
+      upload: { url: string; headers: Record<string, string> };
+    };
+    const photoPut = await putBytes(
+      new Request(photoTarget.upload.url, { method: "PUT", headers: photoTarget.upload.headers, body: new Uint8Array(png) }),
+    );
+    assert.equal(photoPut.status, 204);
+    const photoRegistered = await register(
+      new Request("http://127.0.0.1:4471/api/intake/uploads/register", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ token: photoTarget.token }),
+      }),
+    );
+    assert.equal(photoRegistered.status, 200);
+    const photoBody = (await photoRegistered.json()) as { action: string };
+    assert.equal(photoBody.action, "store");
+    const files = await get<{ n: number }>("select count(*) as n from attachments where card_id = ?", [cardId]);
+    assert.equal(Number(files?.n), 2);
+
+    const live = await createWorkCard(
+      {
+        customerName: "Live Direct",
+        phone: "303-555-9302",
+        workOrderNumber: "93002",
+        invoiceNumber: "93002",
+        pieceIndex: 1,
+        pieceCount: 1,
+        size: "8x10",
+        artDescription: "",
+        listName: "Matting",
+        forceList: true,
+        ensureDefaults: true,
+      },
+      actor,
+    );
+    await importHistory({
+      cards: [
+        {
+          trelloId: "direct-live",
+          customerName: "Live Direct",
+          workOrderNumber: "93002",
+          list: "Completed",
+        },
+      ],
+    });
+    const livePhoto = await issue(
+      new Request("http://127.0.0.1:4471/api/intake/uploads", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          filename: "already.png",
+          size: png.length,
+          mimeType: "image/png",
+          trelloId: "direct-live",
+        }),
+      }),
+    );
+    const liveTarget = (await livePhoto.json()) as {
+      action: string;
+      token: string;
+      upload: { url: string; headers: Record<string, string> };
+    };
+    assert.equal(liveTarget.action, "store");
+    await putBytes(new Request(liveTarget.upload.url, { method: "PUT", headers: liveTarget.upload.headers, body: new Uint8Array(png) }));
+    const liveRegistered = await register(
+      new Request("http://127.0.0.1:4471/api/intake/uploads/register", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ token: liveTarget.token }),
+      }),
+    );
+    assert.equal(liveRegistered.status, 200);
+    const skip = await issue(
+      new Request("http://127.0.0.1:4471/api/intake/uploads", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          filename: "already.png",
+          size: png.length,
+          mimeType: "image/png",
+          trelloId: "direct-live",
+        }),
+      }),
+    );
+    const skipped = (await skip.json()) as { action: string };
+    assert.equal(skipped.action, "skip");
+    const liveCount = await get<{ n: number }>(
+      "select count(*) as n from attachments where card_id = ? and filename = ?",
+      [live.id, "already.png"],
+    );
+    assert.equal(Number(liveCount?.n), 1);
+
+    const base64 = await importHistory({
+      cards: [
+        {
+          trelloId: "direct-trello",
+          customerName: "Direct Client",
+          attachments: [{ filename: "inline-93001.pdf", contentBase64: pdf.toString("base64"), mimeType: "application/pdf" }],
+        },
+      ],
+    });
+    assert.equal(base64.results[0]?.attachments?.[0]?.action, "store");
+    const inline = await readUpload(
+      String((await get<Row>("select storage_key from attachments where filename = ?", ["inline-93001.pdf"]))?.storage_key),
+    );
+    assert.equal(inline.subarray(0, 5).toString("latin1"), "%PDF-");
+
+    await registerStoredFile(
+      live.id,
+      { filename: "bench.png", mimeType: "image/png", byteSize: png.length, storageKey: `${live.id}/bench.png` },
+      actor,
+    );
+    await saveUploadForTest(live.id, png);
+    await registerStoredFile(
+      live.id,
+      { filename: "bench.png", mimeType: "image/png", byteSize: png.length, storageKey: `${live.id}/bench.png` },
+      actor,
+    );
+    const bench = await get<{ n: number }>("select count(*) as n from attachments where card_id = ? and filename = ?", [
+      live.id,
+      "bench.png",
+    ]);
+    assert.equal(Number(bench?.n), 1);
+
+    const staff = await staffIssue(
+      new Request("http://127.0.0.1:4471/api/uploads", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cardId: live.id, filename: "x.jpg", size: 10, mimeType: "image/jpeg", kind: "photo" }),
+      }),
+    );
+    assert.equal(staff.status, 503);
+  });
 });
+
+async function saveUploadForTest(cardId: string, bytes: Buffer) {
+  const { saveUpload } = await import("./storage");
+  await saveUpload(`${cardId}/bench.png`, bytes);
+}
