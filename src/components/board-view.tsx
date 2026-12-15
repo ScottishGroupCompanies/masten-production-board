@@ -30,18 +30,12 @@ import { Switch } from "@/components/ui/switch";
 import { STOCK_STATUSES, TILE_MATERIALS, statusBucket, statusShort } from "@/data/board-schema";
 import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
 import { applyOrder, indicatorIndex, openCards, orderAgrees, planCardMove, sameOrder, type MovePlan, type OrderGroup } from "@/lib/board-drag";
+import { cardMatchesSearch, type CardSearchFilters } from "@/lib/board-search";
 import type { BoardCard, BoardData, CardDetail } from "@/lib/board-types";
 import { urgentLine } from "@/lib/stock";
 import { formatShopDate, initials } from "@/lib/format";
 
-type Filters = {
-  q: string;
-  label: string;
-  assignee: string;
-  due: string;
-  material: string;
-  archived: boolean;
-};
+type Filters = CardSearchFilters;
 
 const emptyFilters: Filters = { q: "", label: "", assignee: "", due: "", material: "", archived: false };
 
@@ -105,32 +99,6 @@ function previewFor(cards: BoardCard[], activeId: string, overId: string, pointe
   return { listId: plan.destListId, index: indicatorIndex(rendered, activeId, plan.index), plan };
 }
 
-function matches(card: BoardCard, filters: Filters, today: string) {
-  if (card.archived !== filters.archived) return false;
-  const haystack = [card.customerName, card.workOrderNumber, card.invoiceNumber, card.phone, card.size, card.title]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  if (filters.q && !haystack.includes(filters.q.trim().toLowerCase())) return false;
-  if (filters.label && !card.labels.some((label) => label.id === filters.label)) return false;
-  if (filters.assignee === "none" && card.assignees.length) return false;
-  if (filters.assignee && filters.assignee !== "none" && !card.assignees.some((person) => person.id === filters.assignee)) return false;
-  if (filters.due === "overdue" && !card.overdue) return false;
-  if (filters.due === "week" && !(card.dueDate && card.dueDate >= today && card.dueDate <= addDays(today, 7))) return false;
-  if (filters.due === "none" && card.dueDate) return false;
-  if (filters.material && !card.materials.some((line) => line.stockStatus === filters.material)) {
-    return false;
-  }
-  return true;
-}
-
-function addDays(iso: string, days: number) {
-  const [year, month, day] = iso.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 export function BoardView({
   data,
   userId,
@@ -170,7 +138,7 @@ export function BoardView({
     setCards(data.cards);
   }, [data.cards]);
   const filtered = filters.q || filters.label || filters.assignee || filters.due || filters.material || filters.archived;
-  const visible = useMemo(() => cards.filter((card) => matches(card, filters, data.today)), [cards, filters, data.today]);
+  const visible = useMemo(() => cards.filter((card) => cardMatchesSearch(card, filters, data.today)), [cards, filters, data.today]);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 400, tolerance: 8 } }),
@@ -434,7 +402,7 @@ function FilterBar({
           <Input
             value={filters.q}
             onChange={(event) => setFilters({ ...filters, q: event.target.value })}
-            placeholder="Customer, W.O., invoice"
+            placeholder="Customer, W.O., invoice, material"
             className="min-h-10 pl-8"
             aria-label="Search cards"
           />
