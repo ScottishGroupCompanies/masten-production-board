@@ -243,7 +243,7 @@ describe("historical import", { concurrency: 1 }, () => {
     );
     assert.equal(jersey?.list_name, "Re-do's");
     const lists = await get<{ n: number }>("select count(*) as n from lists");
-    assert.equal(Number(lists?.n), 19);
+    assert.equal(Number(lists?.n), 16);
     const uploaded = await get<Row>("select mime_type from attachments where filename = ?", ["90004.pdf"]);
     assert.equal(uploaded?.mime_type, "application/pdf");
 

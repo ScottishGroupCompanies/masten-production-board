@@ -51,6 +51,22 @@ export function isRemovedList(name: string): boolean {
   return REMOVED_LIST_KEYS.has(listKey(name));
 }
 
+/**
+ * Columns Jenny approved removing on Dec 15, 2026. Each was empty.
+ * Setup must not create them again. An empty copy is deleted. A copy that
+ * still has cards stays, cards included.
+ * These are board columns, not the material statuses that share two of the names.
+ */
+const RETIRED_EMPTY_COLUMN_KEYS = new Set([
+  "on order sheet",
+  "verify mat before ordering",
+  "on spreadsheet",
+]);
+
+export function isRetiredEmptyColumn(name: string): boolean {
+  return RETIRED_EMPTY_COLUMN_KEYS.has(listKey(name));
+}
+
 export function isRedoAlias(name: string): boolean {
   const key = listKey(name);
   return key === "jersey reduce" || key === "jersey re dos" || key === "jersey redos" || key === "jersey redo" || key === "jersey re do";

@@ -226,7 +226,7 @@ test("sqlite intake reads return active mats and filter orders", async () => {
   assert.ok(column);
   assert.equal(Number(column.position), 0);
   const second = await get<{ name: string }>("select name from lists where position = 1");
-  assert.equal(second?.name, "On Order Sheet");
+  assert.equal(second?.name, "Order(s) Placed");
 
   await run("update cards set list_id = ? where id = ?", [column.id, "card-helen"]);
   await run("update lists set name = ? where id = ?", ["New Work Orders", column.id]);
@@ -262,6 +262,6 @@ test("sqlite intake reads return active mats and filter orders", async () => {
   assert.equal(helenAfter?.list_id, column.id);
   assert.equal(await get("select id from lists where id = ?", ["list-verified-orders-dup"]), undefined);
   const listCount = await get<{ n: number }>("select count(*) as n from lists");
-  assert.equal(Number(listCount?.n), 19);
-  assert.equal((await get<{ name: string }>("select name from lists where position = 1"))?.name, "On Order Sheet");
+  assert.equal(Number(listCount?.n), 16);
+  assert.equal((await get<{ name: string }>("select name from lists where position = 1"))?.name, "Order(s) Placed");
 });

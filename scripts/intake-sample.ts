@@ -105,10 +105,10 @@ async function main() {
     const moved = await request(`/api/intake/orders/${workOrder}/move`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ list: "Verify Mat Before Ordering" }),
+      body: JSON.stringify({ list: "Special Orders" }),
     });
-    if (!moved.moved[0].changed && moved.moved[0].to !== "Verify Mat Before Ordering") {
-      throw new Error("Move did not land on Verify Mat Before Ordering");
+    if (!moved.moved[0].changed && moved.moved[0].to !== "Special Orders") {
+      throw new Error("Move did not land on Special Orders");
     }
 
     const order = await request(`/api/intake/orders/${workOrder}`);
