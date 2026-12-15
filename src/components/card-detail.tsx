@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CUSTOM_FIELD_KIND, MATERIAL_KINDS, STOCK_STATUSES, kindLabel } from "@/data/board-schema";
 import { committedShopDate } from "@/lib/card-dates";
 import { tidyContact } from "@/lib/contact";
+import { unmatchedSavedPhone } from "@/lib/phones";
 import { uploadBoardFile } from "@/lib/direct-upload-client";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
@@ -122,7 +123,7 @@ export function CardDetailView({
               const list = board.lists.find((item) => item.id === event.target.value);
               if (list && list.id !== card.listId) act(() => moveCardTo(card.id, list.name), `Moved to ${list.name}`);
             }}
-            className="max-w-[240px] appearance-none rounded-md border border-zinc-300 bg-white px-3 py-1.5 pr-8 text-sm font-medium text-zinc-900 shadow-sm"
+            className="max-w-[calc(100%-3.5rem)] appearance-none rounded-md border border-zinc-300 bg-white px-3 py-1.5 pr-8 text-sm font-medium text-zinc-900 shadow-sm sm:max-w-[240px]"
           >
             {board.lists.map((list) => (
               <option key={list.id} value={list.id}>{list.name}</option>
@@ -137,20 +138,12 @@ export function CardDetailView({
 
       <div className="mx-auto max-w-5xl space-y-8 px-4 py-6 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="text-2xl leading-snug font-semibold">{card.title}</h1>
+          <h1 className="min-w-0 text-xl leading-snug font-semibold break-words sm:text-2xl">{card.title}</h1>
           <div className="flex gap-2">
             {card.overdue ? <span className="rounded-full bg-red-700 px-2 py-1 text-xs font-semibold text-white">Overdue {formatShopDate(card.dueDate)}</span> : null}
           </div>
         </div>
-        <p className="text-sm text-zinc-600">
-          {card.phone ? <span>{card.phone}</span> : null}
-          {card.email ? (
-            <>
-              {card.phone ? " · " : null}
-              <a className="text-sky-800 underline" href={`mailto:${card.email}`}>{card.email}</a>
-            </>
-          ) : null}
-        </p>
+        <PhoneSummary card={card} />
         {card.lifesaverNote ? <p className="text-xs text-zinc-500">{card.lifesaverNote}</p> : null}
 
         <section id="order-pdf" aria-labelledby="order-pdf-heading" className="rounded-xl border border-zinc-300 bg-white p-4 shadow-sm">
@@ -239,7 +232,9 @@ export function CardDetailView({
               act(() =>
                 saveCard(card.id, {
                   customerName: String(data.get("customer") ?? ""),
-                  phone: String(data.get("phone") ?? ""),
+                  phoneCell: String(data.get("phoneCell") ?? ""),
+                  phoneHome: String(data.get("phoneHome") ?? ""),
+                  phoneWork: String(data.get("phoneWork") ?? ""),
                   email: String(data.get("email") ?? ""),
                   workOrderNumber: workOrder || null,
                   invoiceNumber: String(data.get("invoice") ?? ""),
@@ -259,10 +254,19 @@ export function CardDetailView({
               );
             }}
           >
-            <fieldset disabled={!canEdit} className="grid gap-3 border-0 p-0 sm:grid-cols-2">
+            <fieldset disabled={!canEdit} className="grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2">
             <DarkField name="customer" label="Customer" defaultValue={card.customerName} required className="sm:col-span-2" />
-            <DarkField name="phone" label="Phone" defaultValue={card.phone} />
-            <DarkField name="email" label="Email" type="email" defaultValue={card.email} />
+            <div className="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-3">
+              <DarkField name="phoneCell" label="Cell" type="tel" autoComplete="tel" defaultValue={card.phoneCell} />
+              <DarkField name="phoneHome" label="Home" type="tel" autoComplete="tel" defaultValue={card.phoneHome} />
+              <DarkField name="phoneWork" label="Work" type="tel" autoComplete="tel" defaultValue={card.phoneWork} />
+            </div>
+            {unmatchedSavedPhone(card.phone, { cell: card.phoneCell, home: card.phoneHome, work: card.phoneWork }) ? (
+              <p className="text-sm leading-relaxed text-zinc-600 sm:col-span-2">
+                Saved phone {card.phone}. It stays on the card title. Put it in Cell, Home, or Work when you know which one it is.
+              </p>
+            ) : null}
+            <DarkField name="email" label="Email" type="email" autoComplete="email" defaultValue={card.email} />
             <DarkField name="size" label="Dimensions" defaultValue={card.size} />
             <DarkField name="workOrder" label="W.O. #" defaultValue={card.workOrderNumber ?? ""} />
             <DarkField name="invoice" label="Invoice #" defaultValue={card.invoiceNumber ?? ""} />
@@ -306,7 +310,7 @@ export function CardDetailView({
               )}
             </div>
             <DarkArea name="connectedOrders" label="Connected order notes" defaultValue={card.connectedOrders} />
-            <DarkArea name="additionalContact" label="Additional Contact Info" defaultValue={tidyContact(card.additionalContact, card.phone, card.email).additional} />
+            <DarkArea name="additionalContact" label="Additional Contact Info" defaultValue={tidyContact(card.additionalContact, [card.phone, card.phoneCell, card.phoneHome, card.phoneWork], card.email).additional} />
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="customerRecord" className="text-zinc-700">Customer record</Label>
               <select id="customerRecord" name="customerRecord" defaultValue={card.customerRecordId ?? ""} className="h-10 w-full rounded-md border border-zinc-300 bg-white px-2 text-sm">
@@ -354,7 +358,7 @@ export function CardDetailView({
           </div>
           {canEdit ? (
           <form
-            className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
+            className="mt-3 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
             onSubmit={(event) => {
               event.preventDefault();
               if (!itemCode.trim()) return;
@@ -663,12 +667,12 @@ function OrderDateField({
   return (
     <div className="space-y-1.5">
       <Label htmlFor={`${cardId}-${name}`} className="text-zinc-700">{label}</Label>
-      <Input
+            <Input
         id={`${cardId}-${name}`}
         name={name}
         type="date"
         defaultValue={savedValue}
-        className="h-10 border-zinc-300 bg-white text-zinc-900"
+        className="h-10 w-full min-w-0 max-w-full border-zinc-300 bg-white text-zinc-900"
         onChange={(event) => {
           // Arrow keys fire input events while the date is still being edited.
           // The change event is the picker's commit, or the field leaving a typed value.
@@ -683,12 +687,35 @@ function OrderDateField({
   );
 }
 
-function DarkField({ name, label, defaultValue, required, type = "text", className }: { name: string; label: string; defaultValue: string; required?: boolean; type?: string; className?: string }) {
+function DarkField({ name, label, defaultValue, required, type = "text", autoComplete, className }: { name: string; label: string; defaultValue: string; required?: boolean; type?: string; autoComplete?: string; className?: string }) {
   return (
-    <div className={`space-y-1.5 ${className ?? ""}`}>
+    <div className={`min-w-0 space-y-1.5 ${className ?? ""}`}>
       <Label htmlFor={name} className="text-zinc-700">{label}</Label>
-      <Input id={name} name={name} type={type} defaultValue={defaultValue} required={required} className="h-10 border-zinc-300 bg-white text-zinc-900" />
+      <Input id={name} name={name} type={type} autoComplete={autoComplete} defaultValue={defaultValue} required={required} className="h-11 min-h-11 w-full min-w-0 max-w-full border-zinc-300 bg-white text-base text-zinc-900" />
     </div>
+  );
+}
+
+function PhoneSummary({ card }: { card: CardDetail }) {
+  const saved = unmatchedSavedPhone(card.phone, { cell: card.phoneCell, home: card.phoneHome, work: card.phoneWork });
+  const numbers = [
+    card.phoneCell ? { label: "Cell", number: card.phoneCell } : null,
+    card.phoneHome ? { label: "Home", number: card.phoneHome } : null,
+    card.phoneWork ? { label: "Work", number: card.phoneWork } : null,
+    saved ? { label: "Phone", number: saved } : null,
+  ].filter((item): item is { label: string; number: string } => Boolean(item));
+  if (!numbers.length && !card.email) return null;
+  return (
+    <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm leading-relaxed text-zinc-600">
+      {numbers.map((item) => (
+        <a key={item.label} className="underline" href={`tel:${item.number}`}>
+          {item.label} {item.number}
+        </a>
+      ))}
+      {card.email ? (
+        <a className="text-sky-800 underline" href={`mailto:${card.email}`}>{card.email}</a>
+      ) : null}
+    </p>
   );
 }
 
@@ -713,7 +740,7 @@ function MaterialRow({
   onRemove?: () => void;
 }) {
   return (
-    <div className="grid gap-2 rounded-lg border border-zinc-200 p-2 sm:grid-cols-2">
+    <div className="grid min-w-0 gap-2 rounded-lg border border-zinc-200 p-2 sm:grid-cols-2">
       <select aria-label="Kind" defaultValue={line.kind} className="h-10 rounded-md border border-zinc-300 bg-white px-2 text-sm" onChange={(event) => onEdit({ kind: event.target.value, itemCode: line.itemCode, vendor: line.vendor })}>
         {MATERIAL_KINDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>

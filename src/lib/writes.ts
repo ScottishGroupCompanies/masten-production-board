@@ -4,6 +4,7 @@ import type { Actor, CardInput } from "./board-types";
 import { CardError } from "./board-types";
 import { storedShopDate } from "./card-dates";
 import { tidyContact } from "./contact";
+import { resolveStoredPhones } from "./phones";
 import { discontinuedStemSet } from "./discontinued";
 import { get, run, transaction, type Tx } from "./db";
 import { describeAttachment, DIRECT_UPLOAD_MAX_BYTES } from "./attachment-policy";
@@ -158,11 +159,17 @@ async function writeChildren(
   }
 }
 
-function contactFields(input: CardInput, existing?: { phone: string; email: string; additional: string }) {
-  const phone = input.phone === undefined ? (existing?.phone ?? "") : input.phone.trim();
+function contactFields(
+  input: CardInput,
+  existing?: { phone: string; cell: string; home: string; work: string; email: string; additional: string },
+) {
+  const phones = resolveStoredPhones(
+    input,
+    existing ? { phone: existing.phone, cell: existing.cell, home: existing.home, work: existing.work } : undefined,
+  );
   const email = input.email === undefined ? (existing?.email ?? "") : input.email.trim();
   const additional = input.additionalContact === undefined ? (existing?.additional ?? "") : input.additionalContact;
-  return { phone, ...tidyContact(additional, phone, email) };
+  return { ...phones, ...tidyContact(additional, [phones.phone, phones.cell, phones.home, phones.work], email) };
 }
 
 async function rememberDiscontinued(lines: { itemCode: string; recordDiscontinued: boolean }[]) {
@@ -195,12 +202,12 @@ export async function createWorkCard(input: CardInput, actor: Actor) {
       });
       await tx.run(
         `insert into cards (
-          id, list_id, position, archived, customer_name, phone, email, work_order_number, invoice_number,
+          id, list_id, position, archived, customer_name, phone, phone_cell, phone_home, phone_work, email, work_order_number, invoice_number,
           piece_index, piece_count, size, due_date, start_date, shared_mats, art_description, art_location,
           art_condition, connected_orders, additional_contact, customer_record_id, created_at, updated_at
-        ) values (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) values (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          id, list.id, Number(positionRow[0]?.position ?? 0) + 1000, input.customerName.trim(), contact.phone, contact.email,
+          id, list.id, Number(positionRow[0]?.position ?? 0) + 1000, input.customerName.trim(), contact.phone, contact.cell, contact.home, contact.work, contact.email,
           workOrder, input.invoiceNumber?.trim() || null, pieceIndex, pieceCount, size,
           input.dueDate || null, input.startDate || shopDateDefault(input.startDate), input.sharedMats ?? "",
           input.artDescription ?? "", input.artLocation ?? "", input.artCondition ?? "", input.connectedOrders ?? "",
@@ -272,7 +279,7 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
   try {
     const updated = await transaction(async (tx) => {
       const current = await tx.all<{
-        list_id: string; list_name: string; customer_name: string; phone: string; email: string; work_order_number: string | null;
+        list_id: string; list_name: string; customer_name: string; phone: string; phone_cell: string; phone_home: string; phone_work: string; email: string; work_order_number: string | null;
         invoice_number: string | null; piece_index: number | null; piece_count: number | null; size: string;
         due_date: string | null; start_date: string | null; shared_mats: string; art_description: string;
         art_location: string; art_condition: string; connected_orders: string; additional_contact: string;
@@ -313,6 +320,9 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
       const dueDate = input.dueDate === undefined ? card.due_date : input.dueDate || null;
       const contact = contactFields(input, {
         phone: card.phone,
+        cell: card.phone_cell ?? "",
+        home: card.phone_home ?? "",
+        work: card.phone_work ?? "",
         email: card.email ?? "",
         additional: card.additional_contact,
       });
@@ -324,12 +334,12 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
       reportedPiece = pieceIndex;
       if (movedFrom) await activity(tx, id, actor, "moved", `${actor.name} moved this from ${movedFrom} to ${listName}.`);
       await tx.run(
-        `update cards set list_id = ?, customer_name = ?, phone = ?, email = ?, work_order_number = ?, invoice_number = ?,
+        `update cards set list_id = ?, customer_name = ?, phone = ?, phone_cell = ?, phone_home = ?, phone_work = ?, email = ?, work_order_number = ?, invoice_number = ?,
          piece_index = ?, piece_count = ?, size = ?, due_date = ?, start_date = ?, shared_mats = ?, art_description = ?,
          art_location = ?, art_condition = ?, connected_orders = ?, additional_contact = ?, customer_record_id = ?, updated_at = ?
          where id = ?`,
         [
-          listId, input.customerName.trim(), contact.phone, contact.email, workOrder,
+          listId, input.customerName.trim(), contact.phone, contact.cell, contact.home, contact.work, contact.email, workOrder,
           nextInvoice,
           pieceIndex, pieceCount, size, dueDate,
           input.startDate === undefined ? card.start_date : input.startDate || null,

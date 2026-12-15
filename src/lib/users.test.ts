@@ -4,10 +4,21 @@ import { describe, test } from "node:test";
 import { canEditBoard, canOpenUsers, isMachinePath, isUsersPath } from "./access";
 import { parseEmailList, roleForVerifiedEmails } from "./allowlist";
 import { preferredVerifiedEmails } from "./clerk-email";
+import { clerkRetryDelayMs } from "./clerk-rate";
 import type { Tx } from "./d1";
 import { parseLoginEmail } from "./login-email";
 import { hashPassword, passwordMatches } from "./password";
 import { changeUserRole, insertUserRecord, prepareAllowlistUser, removeUserRecord, RETIRED_PASSWORD_HASH, type PreparedUser } from "./users";
+
+describe("clerk rate limit", () => {
+  test("waits on a 429 and ignores other failures", () => {
+    assert.equal(clerkRetryDelayMs({ status: 429, retryAfter: 3 }), 3000);
+    assert.equal(clerkRetryDelayMs({ status: 429, retryAfter: 30 }), 4000);
+    assert.equal(clerkRetryDelayMs({ errors: [{ code: "too_many_requests" }] }), 1000);
+    assert.equal(clerkRetryDelayMs(new Error("D1 DB is overloaded")), null);
+    assert.equal(clerkRetryDelayMs({ status: 401 }), null);
+  });
+});
 
 describe("login email", () => {
   test("accepts a placeholder .test address", () => {

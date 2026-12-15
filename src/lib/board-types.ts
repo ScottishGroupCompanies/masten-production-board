@@ -19,7 +19,11 @@ export type BoardCard = {
   archived: boolean;
   title: string;
   customerName: string;
+  /** Number shown on the card title. Older cards keep the single phone they already had. */
   phone: string;
+  phoneCell: string;
+  phoneHome: string;
+  phoneWork: string;
   workOrderNumber: string | null;
   invoiceNumber: string | null;
   pieceIndex: number | null;
@@ -104,6 +108,11 @@ export type CardInput = {
   forceList?: boolean;
   customerName: string;
   phone?: string;
+  phoneCell?: string;
+  phoneHome?: string;
+  phoneWork?: string;
+  /** Lifesaver rows labeled Cell, Home, or Work. Omitted labels are left as they are. */
+  phones?: { label: string; number?: string; phone?: string }[];
   email?: string;
   workOrderNumber?: string | null;
   invoiceNumber?: string | null;

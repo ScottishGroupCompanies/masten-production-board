@@ -50,7 +50,12 @@ export function ToOrderView({ lines, canEdit }: { lines: OrderLine[]; canEdit: b
                   <h2 className="text-2xl font-semibold leading-snug">{group.vendor}</h2>
                   <span className="text-sm text-muted-foreground">{group.lines.length} lines</span>
                 </header>
-                <div className="overflow-x-auto">
+                <div className="divide-y md:hidden">
+                  {group.lines.map((line) => (
+                    <OrderCard key={line.materialId} line={line} orderedView={showOrdered} canEdit={canEdit} />
+                  ))}
+                </div>
+                <div className="hidden overflow-x-auto md:block">
                   <table className="w-full min-w-[760px] text-left text-sm">
                     <thead className="text-sm font-medium text-zinc-600">
                       <tr>
@@ -78,9 +83,32 @@ export function ToOrderView({ lines, canEdit }: { lines: OrderLine[]; canEdit: b
   );
 }
 
+function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
+  return (
+    <div className="space-y-2 px-4 py-3 text-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium">{line.itemCode}</p>
+          <p className="text-zinc-600">{line.kindLabel} · order {line.orderSize}</p>
+          <Link href={`/cards/${line.cardId}`} className="underline">{line.customerName}</Link>
+          <p className="leading-snug text-zinc-600">
+            {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
+            {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
+            {line.size ? ` · ${line.size}` : ""}
+            {" · "}{line.listName}
+          </p>
+        </div>
+        <p className={`shrink-0 ${line.overdue ? "font-semibold text-red-700" : "text-zinc-700"}`}>
+          {line.dueDate ? formatShopDate(line.dueDate) : "No due date"}
+          {line.overdue ? " overdue" : ""}
+        </p>
+      </div>
+      <OrderAction line={line} orderedView={orderedView} canEdit={canEdit} />
+    </div>
+  );
+}
+
 function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
   return (
     <tr className="border-t">
       <td className="px-4 py-3 font-medium">{line.itemCode}</td>
@@ -101,6 +129,17 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
         {line.overdue ? " overdue" : ""}
       </td>
       <td className="px-4 py-3 text-right">
+        <OrderAction line={line} orderedView={orderedView} canEdit={canEdit} />
+      </td>
+    </tr>
+  );
+}
+
+function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  return (
+    <div>
         {!canEdit ? (
           line.orderedBy ? (
             <p className="text-xs text-zinc-600">
@@ -115,6 +154,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
               variant="secondary"
               aria-pressed
               disabled={pending}
+              className="h-11 w-full md:h-7 md:w-auto"
               onClick={() => {
                 startTransition(async () => {
                   const result = await toggleOrdered(line.materialId, line.cardId);
@@ -137,6 +177,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
           <Button
             size="sm"
             disabled={pending}
+            className="h-11 w-full md:h-7 md:w-auto"
             onClick={() => {
               startTransition(async () => {
                 const result = orderedView
@@ -151,8 +192,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
             {orderedView ? "Mark here" : "Mark ordered"}
           </Button>
         )}
-      </td>
-    </tr>
+    </div>
   );
 }
 

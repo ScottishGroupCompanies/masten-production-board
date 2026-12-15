@@ -95,6 +95,26 @@ function plainRows<T extends Row>(rows: T[]): T[] {
   return rows.map((row) => ({ ...row }));
 }
 
+export async function batchAll(statements: { sql: string; args?: SqlArg[] }[]): Promise<Row[][]> {
+  if (!statements.length) return [];
+  for (const statement of statements) noteQuery(statement.sql);
+  const db = await database();
+  if (db.kind === "d1") {
+    return db.client.queryAll(statements.map((statement) => ({ sql: statement.sql, params: statement.args ?? [] })));
+  }
+  const rows: Row[][] = [];
+  for (const statement of statements) {
+    const args = statement.args ?? [];
+    if (db.kind === "libsql") {
+      const result = await db.client.execute({ sql: statement.sql, args: argsOf(args) });
+      rows.push(plainRows(result.rows as unknown as Row[]));
+    } else {
+      rows.push(plainRows(db.sqlite.prepare(statement.sql).all(...args) as Row[]));
+    }
+  }
+  return rows;
+}
+
 export async function all<T extends Row = Row>(sql: string, args: SqlArg[] = []): Promise<T[]> {
   noteQuery(sql);
   const db = await database();
@@ -226,6 +246,9 @@ CREATE TABLE IF NOT EXISTS cards (
   archived INTEGER NOT NULL DEFAULT 0,
   customer_name TEXT NOT NULL,
   phone TEXT NOT NULL DEFAULT '',
+  phone_cell TEXT NOT NULL DEFAULT '',
+  phone_home TEXT NOT NULL DEFAULT '',
+  phone_work TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
   work_order_number TEXT,
   invoice_number TEXT,
@@ -385,6 +408,9 @@ export async function migrate(): Promise<void> {
   await execScript(SCHEMA);
   await execScript(DISCONTINUED);
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
+  await addColumnIfMissing("cards", "phone_cell", "phone_cell TEXT NOT NULL DEFAULT ''");
+  await addColumnIfMissing("cards", "phone_home", "phone_home TEXT NOT NULL DEFAULT ''");
+  await addColumnIfMissing("cards", "phone_work", "phone_work TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "working_notes", "working_notes TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "auto_order_placed", "auto_order_placed INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("cards", "trello_id", "trello_id TEXT");
