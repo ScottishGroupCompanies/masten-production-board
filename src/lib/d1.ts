@@ -52,6 +52,15 @@ export function d1Endpoint(accountId: string, databaseId: string, endpoint: D1En
   return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/d1/database/${encodeURIComponent(databaseId)}/${endpoint}`;
 }
 
+/** Overload, a queued D1 request, or a gateway failure. SQL errors are not retried. */
+export function isTransientDatabaseError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/unique constraint|syntax error|no such column|no such table/i.test(message)) return false;
+  return /overloaded|too many resources|queued for too long|D1 query failed \((429|500|502|503|504)\)|fetch failed|network|ECONNRESET|ETIMEDOUT|aborted/i.test(
+    message,
+  );
+}
+
 export function d1RequestBody(statements: D1Statement[]): { sql: string; params: SqlArg[] } | { batch: { sql: string; params: SqlArg[] }[] } {
   const normalized = statements.map((statement) => ({
     sql: statement.sql,
@@ -157,27 +166,38 @@ export type D1ClientOptions = {
 
 export type D1Client = {
   all<T extends Row = Row>(sql: string, args?: SqlArg[]): Promise<T[]>;
+  queryAll(statements: D1Statement[]): Promise<Row[][]>;
   run(sql: string, args?: SqlArg[]): Promise<void>;
   execScript(sql: string): Promise<void>;
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
 };
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export function createD1Client(options: D1ClientOptions): D1Client {
   const fetchImpl = options.fetch ?? fetch;
 
-  async function execute(statements: D1Statement[], endpoint: D1Endpoint): Promise<D1ParsedStatement[]> {
+  async function executeOnce(statements: D1Statement[], endpoint: D1Endpoint): Promise<D1ParsedStatement[]> {
     if (statements.length === 0) return [];
     for (const statement of statements) assertD1Limits(statement.sql, statement.params ?? []);
-    const response = await fetchImpl(d1Endpoint(options.accountId, options.databaseId, endpoint), {
-      method: "POST",
-      redirect: "error",
-      cache: "no-store",
-      headers: {
-        Authorization: `Bearer ${options.apiToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(d1RequestBody(statements)),
-    });
+    let response: Response;
+    try {
+      response = await fetchImpl(d1Endpoint(options.accountId, options.databaseId, endpoint), {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          Authorization: `Bearer ${options.apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(d1RequestBody(statements)),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "fetch failed";
+      throw new Error(`D1 query failed (502). ${message}`);
+    }
     const text = await response.text();
     let payload: unknown = null;
     if (text) {
@@ -190,10 +210,33 @@ export function createD1Client(options: D1ClientOptions): D1Client {
     return parseD1Response(payload, response.status);
   }
 
+  async function execute(statements: D1Statement[], endpoint: D1Endpoint): Promise<D1ParsedStatement[]> {
+    // Reads are safe to repeat. Writes are not: a lost response may already have committed.
+    const attempts = endpoint === "query" ? [0, 200, 600, 1400] : [0];
+    let lastError: unknown;
+    for (let attempt = 0; attempt < attempts.length; attempt += 1) {
+      if (attempts[attempt]) await delay(attempts[attempt]);
+      try {
+        return await executeOnce(statements, endpoint);
+      } catch (error) {
+        lastError = error;
+        if (attempt === attempts.length - 1 || !isTransientDatabaseError(error)) throw error;
+      }
+    }
+    throw lastError;
+  }
+
   return {
     async all<T extends Row = Row>(sql: string, args: SqlArg[] = []): Promise<T[]> {
       const [result] = await execute([{ sql, params: args }], "query");
       return (result?.rows ?? []) as T[];
+    },
+    async queryAll(statements: D1Statement[]): Promise<Row[][]> {
+      const results = await execute(statements, "query");
+      if (statements.length > 0 && results.length !== statements.length) {
+        throw new Error(`D1 batch returned ${results.length} results for ${statements.length} statements.`);
+      }
+      return statements.map((_, index) => results[index]?.rows ?? []);
     },
     async run(sql: string, args: SqlArg[] = []): Promise<void> {
       await execute([{ sql, params: args }], "raw");

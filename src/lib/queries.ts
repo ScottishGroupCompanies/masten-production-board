@@ -1,7 +1,7 @@
 import { kindLabel, statusesInBuckets, type MaterialKind, type StockStatus } from "@/data/board-schema";
 import { groupClients, type ClientEntry, type ClientSourceCard } from "./client-directory";
 import { discontinuedStemSet } from "./discontinued";
-import { all, get } from "./db";
+import { all, batchAll, get } from "./db";
 import { cardTitle, isOverdue, shopToday } from "./format";
 import { lifesaverNote } from "./lifesaver-sync";
 import { pieceForDisplay } from "./invoice-numbering";
@@ -17,6 +17,9 @@ type CardRow = {
   archived: number;
   customer_name: string;
   phone: string;
+  phone_cell?: string;
+  phone_home?: string;
+  phone_work?: string;
   email?: string;
   work_order_number: string | null;
   invoice_number: string | null;
@@ -61,30 +64,49 @@ function asMaterial(row: {
 
 export async function getBoard(): Promise<BoardData> {
   const today = shopToday();
-  const [lists, labels, users, cards, labelLinks, assignees, materials, pdfRows, covers, revisionRow, meta, pendingSync] = await Promise.all([
-    all<{ id: string; name: string; kind: string; position: number }>(
-      "select id, name, kind, position from lists order by position",
-    ),
-    all<{ id: string; name: string; color: string }>("select id, name, color from labels order by position"),
-    all<{ id: string; name: string; email: string; role: string }>("select id, name, email, role from users order by name"),
-    all<CardRow>("select * from cards"),
-    all<{ card_id: string; label_id: string }>("select card_id, label_id from card_labels"),
-    all<{ card_id: string; user_id: string }>("select card_id, user_id from card_assignees"),
-    all<{ id: string; card_id: string; kind: string; item_code: string; vendor: string; stock_status: string; position: number }>(
-      "select id, card_id, kind, item_code, vendor, stock_status, position from material_lines order by position",
-    ),
-    all<{ card_id: string }>(
-      "select distinct card_id from attachments where mime_type = 'application/pdf' or filename like '%.pdf'",
-    ),
-    all<{ id: string; card_id: string; mime_type: string }>(
-      "select id, card_id, mime_type from attachments where is_cover = 1",
-    ),
-    get<{ revision: string | null; n: number | bigint }>("select max(updated_at) as revision, count(*) as n from cards"),
-    get<{ value: string }>("select value from meta where key = ?", ["board_revision"]),
-    all<{ work_order_number: string; last_error: string | null }>(
-      "select work_order_number, last_error from lifesaver_status_events where status = 'pending'",
-    ),
-  ]);
+  // One D1 round trip. Twelve parallel reads on a phone reopen overflow the database.
+  const [
+    lists,
+    labels,
+    users,
+    cards,
+    labelLinks,
+    assignees,
+    materials,
+    pdfRows,
+    covers,
+    revisionRows,
+    metaRows,
+    pendingSync,
+  ] = (await batchAll([
+    { sql: "select id, name, kind, position from lists order by position" },
+    { sql: "select id, name, color from labels order by position" },
+    { sql: "select id, name, email, role from users order by name" },
+    { sql: "select * from cards" },
+    { sql: "select card_id, label_id from card_labels" },
+    { sql: "select card_id, user_id from card_assignees" },
+    { sql: "select id, card_id, kind, item_code, vendor, stock_status, position from material_lines order by position" },
+    { sql: "select distinct card_id from attachments where mime_type = 'application/pdf' or filename like '%.pdf'" },
+    { sql: "select id, card_id, mime_type from attachments where is_cover = 1" },
+    { sql: "select max(updated_at) as revision, count(*) as n from cards" },
+    { sql: "select value from meta where key = ?", args: ["board_revision"] },
+    { sql: "select work_order_number, last_error from lifesaver_status_events where status = 'pending'" },
+  ])) as [
+    { id: string; name: string; kind: string; position: number }[],
+    { id: string; name: string; color: string }[],
+    { id: string; name: string; email: string; role: string }[],
+    CardRow[],
+    { card_id: string; label_id: string }[],
+    { card_id: string; user_id: string }[],
+    { id: string; card_id: string; kind: string; item_code: string; vendor: string; stock_status: string; position: number }[],
+    { card_id: string }[],
+    { id: string; card_id: string; mime_type: string }[],
+    { revision: string | null; n: number | bigint }[],
+    { value: string }[],
+    { work_order_number: string; last_error: string | null }[],
+  ];
+  const revisionRow = revisionRows[0];
+  const meta = metaRows[0];
   const listKind = new Map(lists.map((list) => [list.id, list.kind]));
   const labelById = new Map(labels.map((label) => [label.id, label]));
   const userById = new Map(users.map((user) => [user.id, user]));
@@ -163,6 +185,9 @@ export async function getBoard(): Promise<BoardData> {
           }),
           customerName: card.customer_name,
           phone: card.phone,
+          phoneCell: card.phone_cell ?? "",
+          phoneHome: card.phone_home ?? "",
+          phoneWork: card.phone_work ?? "",
           workOrderNumber: card.work_order_number,
           invoiceNumber: card.invoice_number,
           pieceIndex: shown.pieceIndex,
@@ -596,6 +621,9 @@ export async function getClients(): Promise<{ revision: string; clients: ClientE
       id: string;
       customer_name: string;
       phone: string;
+      phone_cell: string;
+      phone_home: string;
+      phone_work: string;
       email: string;
       work_order_number: string | null;
       invoice_number: string | null;
@@ -611,7 +639,7 @@ export async function getClients(): Promise<{ revision: string; clients: ClientE
       origin: string | null;
       list_name: string;
     }>(
-      `select cards.id, cards.customer_name, cards.phone, cards.email, cards.work_order_number, cards.invoice_number,
+      `select cards.id, cards.customer_name, cards.phone, cards.phone_cell, cards.phone_home, cards.phone_work, cards.email, cards.work_order_number, cards.invoice_number,
               cards.piece_index, cards.piece_count, cards.size, cards.art_description, cards.working_notes,
               cards.due_date, cards.created_at, cards.updated_at, cards.archived, cards.origin, lists.name as list_name
        from cards join lists on lists.id = cards.list_id`,
@@ -623,6 +651,9 @@ export async function getClients(): Promise<{ revision: string; clients: ClientE
     id: row.id,
     customerName: row.customer_name,
     phone: row.phone ?? "",
+    phoneCell: row.phone_cell ?? "",
+    phoneHome: row.phone_home ?? "",
+    phoneWork: row.phone_work ?? "",
     email: row.email ?? "",
     workOrderNumber: row.work_order_number,
     invoiceNumber: row.invoice_number,

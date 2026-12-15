@@ -8,6 +8,7 @@ import {
   createD1Client,
   d1Endpoint,
   d1RequestBody,
+  isTransientDatabaseError,
   parseD1Response,
   splitSqlScript,
 } from "./d1";
@@ -165,6 +166,50 @@ describe("D1 HTTP adapter", () => {
         ),
       /UNIQUE constraint failed/,
     );
+  });
+
+  test("treats a D1 overload as transient and a SQL error as final", () => {
+    assert.equal(isTransientDatabaseError(new Error("D1 DB is overloaded. Too many resources consumed within a 10 second window.")), true);
+    assert.equal(isTransientDatabaseError(new Error("D1 DB is overloaded. Requests queued for too long.")), true);
+    assert.equal(isTransientDatabaseError(new Error("D1 query failed (502).")), true);
+    assert.equal(isTransientDatabaseError(new Error("no such table: meta")), false);
+    assert.equal(isTransientDatabaseError(new Error("UNIQUE constraint failed: cards.work_order_number")), false);
+  });
+
+  test("retries a busy read and does not retry a write", async () => {
+    let reads = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/query")) {
+        reads += 1;
+        if (reads === 1) {
+          return new Response(JSON.stringify({ success: false, errors: [{ message: "D1 DB is overloaded. Requests queued for too long." }], result: [] }), { status: 500 });
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            errors: [],
+            result: [
+              { success: true, results: [{ n: 1 }], meta: {} },
+              { success: true, results: [{ n: 2 }], meta: {} },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ success: false, errors: [{ message: "D1 DB is overloaded. Requests queued for too long." }], result: [] }), { status: 500 });
+    };
+    const db = client(fetchImpl);
+    const started = Date.now();
+    const rows = await db.queryAll([
+      { sql: "select 1", params: [] },
+      { sql: "select 2", params: [] },
+    ]);
+    assert.equal(reads, 2);
+    assert.ok(Date.now() - started >= 150);
+    assert.equal(rows[0]?.[0]?.n, 1);
+    assert.equal(rows[1]?.[0]?.n, 2);
+    await assert.rejects(() => db.run("insert into t values (?)", [1]), /queued for too long/);
   });
 
   test("posts reads to /query and writes to /raw with the bearer token", async () => {

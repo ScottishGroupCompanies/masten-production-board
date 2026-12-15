@@ -7,7 +7,8 @@ import { ensureDatabase } from "@/lib/seed";
 
 export default async function BoardPage({ searchParams }: { searchParams: Promise<{ card?: string }> }) {
   await ensureDatabase();
-  const [user, data, params] = await Promise.all([requireUser(), getBoard(), searchParams]);
+  const user = await requireUser();
+  const [data, params] = await Promise.all([getBoard(), searchParams]);
   return (
     <AppShell user={user} active="board">
       <BoardClient data={data} userId={user.id} canEdit={canEditBoard(user.role)} initialCardId={params.card ?? null} />

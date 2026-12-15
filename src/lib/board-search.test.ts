@@ -17,6 +17,9 @@ function card(overrides: Partial<BoardCard> = {}): BoardCard {
     title: "Helen Park W.O.26530 Inv.20250 (1/1) 16x20 303-555-0148",
     customerName: "Helen Park",
     phone: "303-555-0148",
+    phoneCell: "",
+    phoneHome: "",
+    phoneWork: "",
     workOrderNumber: "26530",
     invoiceNumber: "20250",
     pieceIndex: 1,
@@ -136,6 +139,7 @@ describe("board search", () => {
     assert.equal(cardMatchesQuery(helen, "26530"), true);
     assert.equal(cardMatchesQuery(helen, "20250"), true);
     assert.equal(cardMatchesQuery(helen, "303-555-0148"), true);
+    assert.equal(cardMatchesQuery(card({ phone: "", phoneCell: "303-555-0170", phoneHome: "720-555-0181" }), "555-0181"), true);
     assert.equal(cardMatchesQuery(helen, "16x20"), true);
     assert.equal(cardMatchesQuery(helen, "W.O.26530"), true);
     assert.equal(cardMatchesQuery(helen, "5550148"), false);

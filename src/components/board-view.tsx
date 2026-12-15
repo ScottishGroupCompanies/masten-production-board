@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -34,6 +34,7 @@ import { cardMatchesSearch, type CardSearchFilters } from "@/lib/board-search";
 import type { BoardCard, BoardData, CardDetail } from "@/lib/board-types";
 import { urgentLine } from "@/lib/stock";
 import { formatShopDate, initials } from "@/lib/format";
+import { samePhoneNumber } from "@/lib/phones";
 
 type Filters = CardSearchFilters;
 
@@ -293,7 +294,7 @@ export function BoardView({
           }, 0);
         }}
       >
-        <div ref={boardRef} data-board-scroll="true" className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-3 py-3 sm:px-4">
+        <div ref={boardRef} data-board-scroll="true" className="flex min-h-0 flex-1 touch-pan-x gap-3 overflow-x-auto overscroll-x-contain px-3 py-3 sm:px-4">
           {data.lists.map((list) => {
             const columnCards = visible
               .filter((card) => card.listId === list.id)
@@ -396,39 +397,41 @@ function FilterBar({
 }) {
   return (
     <div className="shrink-0 border-b bg-[#f7f3ea] px-3 py-2 sm:px-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative w-full sm:min-w-[220px] sm:flex-1">
+          <Search className="pointer-events-none absolute top-3 left-2.5 size-4 text-muted-foreground" />
           <Input
             value={filters.q}
             onChange={(event) => setFilters({ ...filters, q: event.target.value })}
             placeholder="Customer, W.O., invoice, material"
-            className="min-h-10 pl-8"
+            className="h-11 min-h-11 pl-8"
             aria-label="Search cards"
           />
         </div>
+        <div className="flex gap-2 overflow-x-auto pb-0.5 sm:contents">
         <FilterSelect label="Label" value={filters.label} onChange={(label) => setFilters({ ...filters, label })} options={[{ value: "", label: "Any label" }, ...data.labels.map((label) => ({ value: label.id, label: label.name }))]} />
         <FilterSelect label="Assignee" value={filters.assignee} onChange={(assignee) => setFilters({ ...filters, assignee })} options={[{ value: "", label: "Anyone" }, { value: "none", label: "Unassigned" }, ...data.users.map((user) => ({ value: user.id, label: user.name }))]} />
         <FilterSelect label="Due" value={filters.due} onChange={(due) => setFilters({ ...filters, due })} options={[{ value: "", label: "Any due date" }, { value: "overdue", label: "Overdue" }, { value: "week", label: "Due in 7 days" }, { value: "none", label: "No due date" }]} />
         <FilterSelect label="Materials" value={filters.material} onChange={(material) => setFilters({ ...filters, material })} options={[{ value: "", label: "Any material status" }, ...STOCK_STATUSES.map((status) => ({ value: status.id, label: status.label }))]} />
         {canEdit ? (
-          <Button type="button" variant={dragLocked ? "default" : "outline"} onClick={onToggleDragLock} aria-pressed={dragLocked}>
+          <Button type="button" variant={dragLocked ? "default" : "outline"} className="h-11 shrink-0" onClick={onToggleDragLock} aria-pressed={dragLocked}>
             {dragLocked ? <Lock /> : <LockOpen />}
             {dragLocked ? "Unlock dragging" : "Lock dragging"}
           </Button>
         ) : (
-          <p className="text-sm text-zinc-600">View only</p>
+          <p className="flex h-11 shrink-0 items-center text-sm text-zinc-600">View only</p>
         )}
-        <Label className="flex min-h-10 items-center gap-2 rounded-lg border bg-card px-2.5 text-sm font-normal">
+        <Label className="flex h-11 shrink-0 items-center gap-2 rounded-lg border bg-card px-2.5 text-sm font-normal">
           <Switch checked={filters.archived} onCheckedChange={(archived) => setFilters({ ...filters, archived })} />
           Archived
         </Label>
         {filtered ? (
-          <Button variant="ghost" onClick={() => setFilters(emptyFilters)}>
+          <Button variant="ghost" className="h-11 shrink-0" onClick={() => setFilters(emptyFilters)}>
             Clear
           </Button>
         ) : null}
-        <p className="ml-auto text-sm text-muted-foreground">
+        </div>
+        <p className="text-sm text-muted-foreground sm:ml-auto">
           {count} shown · {total} open
           {!canEdit ? " · view only" : filtered || dragLocked ? " · drag paused" : ""}
         </p>
@@ -443,7 +446,7 @@ function FilterSelect({ label, value, onChange, options }: { label: string; valu
       aria-label={label}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="min-h-10 max-w-[180px] rounded-lg border bg-card px-2 text-base"
+      className="h-11 min-h-11 max-w-[11rem] shrink-0 rounded-lg border bg-card px-2 text-base sm:max-w-[180px]"
     >
       {options.map((option) => (
         <option key={option.value || "any"} value={option.value}>
@@ -520,7 +523,7 @@ function Column({
     <section
       ref={setNodeRef}
       data-list-id={list.id}
-      className={`flex h-full w-[292px] shrink-0 flex-col rounded-xl ${targeted ? "bg-[#d9d0c2] ring-2 ring-[#1c2b26]" : "bg-[#e7e1d6]"}`}
+      className={`flex h-full w-[min(292px,calc(100vw-4.5rem))] shrink-0 flex-col rounded-xl ${targeted ? "bg-[#d9d0c2] ring-2 ring-[#1c2b26]" : "bg-[#e7e1d6]"}`}
     >
       <header className="flex items-start gap-2 px-3 pt-3 pb-2">
         <div className="min-w-0 flex-1">
@@ -633,7 +636,7 @@ function CardFace({
             type="button"
             aria-label={completed ? `${card.customerName} is in Completed` : `Move ${card.customerName} to Completed`}
             aria-pressed={completed}
-            className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 ${completed ? "border-emerald-700 bg-emerald-700 text-white" : "border-zinc-400 bg-white"}`}
+            className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border-2 ${completed ? "border-emerald-700 bg-emerald-700 text-white" : "border-zinc-400 bg-white"}`}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
@@ -651,7 +654,14 @@ function CardFace({
               {card.customerName}
             </button>
           )}
-          <p className="truncate text-xs leading-snug text-zinc-600">{tileSubtitle(card)}</p>
+          <p className="text-xs leading-snug text-zinc-600">{tileSubtitle(card)}</p>
+          {labeledPhoneParts(card).length ? (
+            <p className="text-xs leading-snug text-zinc-600">
+              {labeledPhoneParts(card).map((part) => (
+                <span key={part} className="mr-2 inline-block whitespace-nowrap">{part}</span>
+              ))}
+            </p>
+          ) : null}
           {card.email ? <a href={`mailto:${card.email}`} className="block truncate text-xs text-sky-800 underline" onPointerDown={(event) => event.stopPropagation()}>{card.email}</a> : null}
           {created ? <p className="text-[11px] leading-snug text-zinc-400">Added {created}</p> : null}
           {card.lifesaverNote ? <p className="text-[11px] leading-snug text-zinc-500">{card.lifesaverNote}</p> : null}
@@ -700,7 +710,7 @@ function CardFace({
           ))}
         </div>
         {onArchive ? (
-          <button type="button" aria-label={card.archived ? "Unarchive card" : "Archive card"} className="rounded p-1 text-muted-foreground hover:bg-muted" onPointerDown={(event) => event.stopPropagation()} onClick={onArchive}>
+          <button type="button" aria-label={card.archived ? "Unarchive card" : "Archive card"} className="grid size-10 place-items-center rounded text-muted-foreground hover:bg-muted" onPointerDown={(event) => event.stopPropagation()} onClick={onArchive}>
             <Archive className="size-4" />
           </button>
         ) : null}
@@ -710,17 +720,30 @@ function CardFace({
   );
 }
 
-function tileSubtitle(card: BoardCard): string {
-  if (!card.workOrderNumber) return card.phone;
-  return [
+function tileSubtitle(card: BoardCard): ReactNode {
+  if (!card.workOrderNumber) return card.phone ? <span className="whitespace-nowrap">{card.phone}</span> : "";
+  const bits = [
     `W.O. ${card.workOrderNumber}`,
     card.invoiceNumber ? `Inv.# ${card.invoiceNumber}` : "",
     card.pieceCount && card.pieceCount > 1 ? `(${card.pieceIndex || 1}/${card.pieceCount})` : "",
     card.size,
-    card.phone,
+  ].filter(Boolean);
+  return (
+    <>
+      {bits.join(" ")}
+      {card.phone ? <> <span className="whitespace-nowrap">{card.phone}</span></> : null}
+    </>
+  );
+}
+
+function labeledPhoneParts(card: BoardCard): string[] {
+  return [
+    ["Cell", card.phoneCell],
+    ["Home", card.phoneHome],
+    ["Work", card.phoneWork],
   ]
-    .filter(Boolean)
-    .join(" ");
+    .filter((entry): entry is [string, string] => Boolean(entry[1]) && !samePhoneNumber(entry[1], card.phone))
+    .map(([label, number]) => `${label} ${number}`);
 }
 
 function statusTone(status: string) {
@@ -736,7 +759,7 @@ function NewCardDialog({ list, onClose, onCreated }: { list: BoardData["lists"][
   const [pending, startTransition] = useTransition();
   return (
     <Dialog open={Boolean(list)} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New card in {list?.name}</DialogTitle>
         </DialogHeader>
@@ -751,7 +774,9 @@ function NewCardDialog({ list, onClose, onCreated }: { list: BoardData["lists"][
               const result = await createCard({
                 listId: list.id,
                 customerName: String(data.get("customer") ?? ""),
-                phone: String(data.get("phone") ?? ""),
+                phoneCell: String(data.get("phoneCell") ?? ""),
+                phoneHome: String(data.get("phoneHome") ?? ""),
+                phoneWork: String(data.get("phoneWork") ?? ""),
                 workOrderNumber: workOrder || null,
                 invoiceNumber: String(data.get("invoice") ?? ""),
                 pieceIndex: Number(data.get("piece") || 1),
@@ -766,7 +791,9 @@ function NewCardDialog({ list, onClose, onCreated }: { list: BoardData["lists"][
           }}
         >
           <Field name="customer" label="Customer" required className="sm:col-span-2" />
-          <Field name="phone" label="Phone" />
+          <Field name="phoneCell" label="Cell" className="sm:col-span-2" />
+          <Field name="phoneHome" label="Home" />
+          <Field name="phoneWork" label="Work" />
           <Field name="size" label="Size" placeholder="16x20" />
           <Field name="workOrder" label="W.O. #" />
           <Field name="invoice" label="Invoice #" />
@@ -774,7 +801,7 @@ function NewCardDialog({ list, onClose, onCreated }: { list: BoardData["lists"][
           <Field name="of" label="of" defaultValue="1" />
           <div className="space-y-1.5">
             <Label htmlFor="due">Due date</Label>
-            <Input id="due" name="due" type="date" className="min-h-10" />
+            <Input id="due" name="due" type="date" className="h-11 min-h-11 w-full min-w-0 max-w-full" />
           </div>
           <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

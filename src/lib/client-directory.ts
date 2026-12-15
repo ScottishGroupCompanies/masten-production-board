@@ -2,6 +2,9 @@ export type ClientSourceCard = {
   id: string;
   customerName: string;
   phone: string;
+  phoneCell?: string;
+  phoneHome?: string;
+  phoneWork?: string;
   email: string;
   workOrderNumber: string | null;
   invoiceNumber: string | null;
@@ -126,7 +129,9 @@ export function groupClients(cards: ClientSourceCard[]): ClientEntry[] {
   const clients: ClientEntry[] = [];
   for (const [key, rows] of groups) {
     const recent = [...rows].sort(byNewest);
-    const phones = uniquePhones(recent.map((row) => row.phone.trim()).filter(Boolean));
+    const phones = uniquePhones(
+      recent.flatMap((row) => [row.phone, row.phoneCell ?? "", row.phoneHome ?? "", row.phoneWork ?? ""].map((item) => item.trim()).filter(Boolean)),
+    );
     const emails = uniqueText(recent.map((row) => row.email.trim()).filter(Boolean));
     const stubs = recent.filter(isDirectoryStub);
     const note = stubs.find((row) => row.artDescription.trim())?.artDescription.trim() ?? "";

@@ -122,7 +122,36 @@ function ClientSection({ client }: { client: ClientEntry }) {
       {client.orders.length === 0 ? (
         <p className="px-4 py-4 text-sm text-muted-foreground">No work orders under this name.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <div className="divide-y md:hidden">
+          {client.orders.map((order) => (
+            <div key={order.id} className="space-y-1 px-4 py-3 text-sm">
+              <Link href={`/cards/${order.id}`} className="font-medium underline">
+                {order.workOrderNumber ? `W.O. ${order.workOrderNumber}` : "Open card"}
+              </Link>
+              <p className="leading-snug text-zinc-600">
+                {order.invoiceNumber ? `Inv. ${order.invoiceNumber}` : "No invoice"}
+                {order.pieceIndex ? ` · ${order.pieceIndex}/${order.pieceCount || 1}` : ""}
+                {order.size ? ` · ${order.size}` : ""}
+              </p>
+              <p className="line-clamp-3">{order.description || "No description"}</p>
+              <p className="text-zinc-600">
+                Created {formatRecordDate(order.createdAt)}
+                {" · Due "}
+                {order.dueDate ? formatRecordDate(order.dueDate) : "—"}
+              </p>
+              <p>
+                {order.listName}
+                <span className="text-zinc-600">
+                  {" · "}
+                  {order.archived ? "Archived" : "Open"}
+                  {order.historical ? " · History" : ""}
+                </span>
+              </p>
+            </div>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="text-sm font-medium text-zinc-600">
               <tr>
@@ -165,6 +194,7 @@ function ClientSection({ client }: { client: ClientEntry }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </section>
   );

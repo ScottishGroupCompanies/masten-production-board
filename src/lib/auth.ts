@@ -2,6 +2,7 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import { forbidden, redirect } from "next/navigation";
 import { canEditBoard, canOpenUsers } from "./access";
 import { displayNameFromEmail, roleForVerifiedEmails, serverAllowlist, type BoardRole } from "./allowlist";
+import { clerkRetryDelayMs } from "./clerk-rate";
 import { preferredVerifiedEmails, type ClerkEmail } from "./clerk-email";
 import { clerkConfigured } from "./clerk-env";
 import { RETIRED_PASSWORD_HASH } from "./users";
@@ -71,6 +72,8 @@ export async function clerkSignedInEmail(): Promise<{ email: string; verified: b
   return { email: primary, verified: false };
 }
 
+const clerkResolves = new Map<string, Promise<BoardResult>>();
+
 async function resolveBoardUser(): Promise<BoardResult> {
   if (!clerkConfigured()) {
     return { ok: false, status: 503, error: "Sign-in is not configured." };
@@ -78,13 +81,50 @@ async function resolveBoardUser(): Promise<BoardResult> {
   const { isAuthenticated, userId } = await auth();
   if (!isAuthenticated || !userId) return { ok: false, status: 401, error: "Unauthorized" };
   await ensureDatabase();
-  const clerkUser = await currentUser();
+  // The signed session already names this person. Skip Clerk's Backend API, which
+  // returns 429 when a phone reloads the board and every cover image at once.
+  const linked = await linkedBoardUser(userId);
+  if (linked) return { ok: true, user: linked };
+  const inflight = clerkResolves.get(userId);
+  if (inflight) return inflight;
+  const pending = resolveFromClerk(userId).finally(() => {
+    if (clerkResolves.get(userId) === pending) clerkResolves.delete(userId);
+  });
+  clerkResolves.set(userId, pending);
+  return pending;
+}
+
+async function linkedBoardUser(clerkUserId: string): Promise<CurrentUser | null> {
+  const row = await get<CurrentUser>("select id, email, name, role from users where clerk_user_id = ?", [clerkUserId]);
+  if (!row || (row.role !== "admin" && row.role !== "marketing")) return null;
+  const { full, view } = serverAllowlist();
+  const fromEnv = roleForVerifiedEmails([row.email], full, view);
+  if (!fromEnv || fromEnv.role === row.role) return row;
+  await run("update users set role = ? where id = ?", [fromEnv.role, row.id]);
+  return { ...row, role: fromEnv.role };
+}
+
+async function resolveFromClerk(userId: string): Promise<BoardResult> {
+  const clerkUser = await currentUserWithRetry();
   const emails = preferredVerifiedEmails(emailsFromClerk(clerkUser));
   if (!emails.length) return { ok: false, status: 403, error: "Not authorized" };
   const user = await matchAllowlist(emails, clerkDisplayName(clerkUser));
   if (!user) return { ok: false, status: 403, error: "Not authorized" };
   await rememberClerkUser(user.id, userId);
   return { ok: true, user };
+}
+
+async function currentUserWithRetry() {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await currentUser();
+    } catch (error) {
+      const wait = clerkRetryDelayMs(error);
+      if (wait == null || attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return null;
 }
 
 async function matchAllowlist(emails: string[], fallbackName: string): Promise<CurrentUser | null> {

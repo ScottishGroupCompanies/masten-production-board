@@ -41,17 +41,27 @@ export function materialCodeMatches(itemCode: string, query: string): boolean {
 
 type SearchableCard = Pick<
   BoardCard,
-  "customerName" | "workOrderNumber" | "invoiceNumber" | "phone" | "size" | "title" | "materials"
+  "customerName" | "workOrderNumber" | "invoiceNumber" | "phone" | "phoneCell" | "phoneHome" | "phoneWork" | "size" | "title" | "materials"
 >;
 
 /**
- * Case-insensitive substring on customer, work order, invoice, phone, size, and title.
+ * Case-insensitive substring on customer, work order, invoice, phone numbers, size, and title.
  * Any material item code (mat, frame / moulding, fillet, and the other kinds) can also match.
  */
 export function cardMatchesQuery(card: SearchableCard, query: string): boolean {
   const text = query.trim().toLowerCase();
   if (!text) return true;
-  const haystack = [card.customerName, card.workOrderNumber, card.invoiceNumber, card.phone, card.size, card.title]
+  const haystack = [
+    card.customerName,
+    card.workOrderNumber,
+    card.invoiceNumber,
+    card.phone,
+    card.phoneCell,
+    card.phoneHome,
+    card.phoneWork,
+    card.size,
+    card.title,
+  ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();

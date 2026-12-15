@@ -10,7 +10,7 @@ function NavLink({ href, active, children }: { href: string; active: boolean; ch
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`rounded-md px-2.5 py-1.5 text-sm ${active ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-600 hover:bg-zinc-100"}`}
+      className={`shrink-0 rounded-md px-2.5 py-2 text-sm ${active ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-600 hover:bg-zinc-100"}`}
     >
       {children}
     </Link>
@@ -29,12 +29,12 @@ export function AppShell({
   const fullAccess = canOpenUsers(user.role);
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-[#f8f5ef] px-3 py-2.5 text-zinc-900 sm:px-4">
-        <Link href="/" className="flex min-w-0 items-center gap-3" aria-label="Masten production board">
+      <header className="flex shrink-0 items-center gap-2 border-b bg-[#f8f5ef] px-3 py-2 text-zinc-900 sm:gap-x-3 sm:px-4 sm:py-2.5">
+        <Link href="/" className="flex shrink-0 items-center gap-3" aria-label="Masten production board">
           <MastenWordmark priority />
           <span className="hidden text-sm font-medium leading-tight text-zinc-700 md:block">Production board</span>
         </Link>
-        <nav className="ml-auto flex flex-wrap items-center gap-1 sm:ml-4 sm:mr-auto">
+        <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto sm:ml-1">
           <NavLink href="/" active={active === "board"}>
             Board
           </NavLink>
