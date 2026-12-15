@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { CUSTOM_FIELD_KIND, VERIFIED_ORDERS, parseStatus, type MaterialKind } from "@/data/board-schema";
 import { isFilletFieldName, isFilletKind } from "./fillets";
-import { isNewWorkOrdersAlias, isRedoAlias, isRemovedList, REDO_LIST_NAME } from "./board-lists";
+import { isNewWorkOrdersAlias, isRedoAlias, isRemovedList, isRetiredEmptyColumn, REDO_LIST_NAME } from "./board-lists";
 import { discontinuedStemSet } from "./discontinued";
 import { all, run, transaction } from "./db";
 import { removeUpload } from "./storage";
@@ -52,6 +52,54 @@ export async function renameVerifiedOrdersList(): Promise<boolean> {
 }
 
 export type RetiredLists = { lists: string[]; cards: number };
+
+export type KeptColumn = { name: string; cards: number };
+
+export type EmptyColumnCleanup = { removed: string[]; kept: KeptColumn[] };
+
+/**
+ * Drop On Order Sheet, Verify Mat Before Ordering, and On Spreadsheet when
+ * nobody has a card in them. A column that still has a card, including an
+ * archived card, is left alone and named in the log. Cards and material rows
+ * are not deleted.
+ */
+export async function removeEmptyRetiredColumns(): Promise<EmptyColumnCleanup> {
+  const lists = await all<{ id: string; name: string }>("select id, name from lists");
+  const retired = lists.filter((list) => isRetiredEmptyColumn(list.name));
+  if (!retired.length) return { removed: [], kept: [] };
+
+  const removed: string[] = [];
+  const kept: KeptColumn[] = [];
+  for (const list of retired) {
+    const outcome = await transaction(async (tx) => {
+      const rows = await tx.all<{ n: number | bigint }>("select count(*) as n from cards where list_id = ?", [list.id]);
+      const cards = Number(rows[0]?.n ?? 0);
+      if (cards > 0) return { cards };
+      await tx.run(
+        "delete from lists where id = ? and not exists (select 1 from cards where cards.list_id = lists.id)",
+        [list.id],
+      );
+      const still = await tx.all<{ id: string }>("select id from lists where id = ?", [list.id]);
+      if (still[0]) {
+        const again = await tx.all<{ n: number | bigint }>("select count(*) as n from cards where list_id = ?", [list.id]);
+        return { cards: Math.max(1, Number(again[0]?.n ?? 0)) };
+      }
+      await tx.run(
+        `insert into meta (key, value) values (?, ?)
+         on conflict(key) do update set value = excluded.value`,
+        ["board_revision", randomUUID()],
+      );
+      return { cards: 0 };
+    });
+    if (outcome.cards > 0) kept.push({ name: list.name, cards: outcome.cards });
+    else removed.push(list.name);
+  }
+  if (removed.length) console.log(`Removed empty columns: ${removed.join(", ")}`);
+  for (const column of kept) {
+    console.log(`Left column "${column.name}" in place because it has ${column.cards} card(s).`);
+  }
+  return { removed, kept };
+}
 
 /**
  * Delete only the six unused lists and the cards that are in them.

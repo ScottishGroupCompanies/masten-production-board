@@ -11,7 +11,7 @@ npm run dev
 
 Open http://127.0.0.1:4471.
 
-Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` before signing in. The board still builds if those are empty; the sign-in page says they are missing. Set `BOARD_FULL_ACCESS_EMAILS` to the comma-separated addresses that should have full access, and `BOARD_VIEW_ONLY_EMAILS` for Marketing. Leave the view-only list empty until those addresses are known. Do not commit real addresses. The first launch creates `data/masten.db` with the 19 lists, 50 labels, and 15 custom fields. It does not create cards. Attachments land in `data/uploads` until Cloudflare R2 or a Vercel Blob token is set. Large PDFs and photos upload straight to that storage. See [Upload a large PDF or photo](#upload-a-large-pdf-or-photo).
+Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` before signing in. The board still builds if those are empty; the sign-in page says they are missing. Set `BOARD_FULL_ACCESS_EMAILS` to the comma-separated addresses that should have full access, and `BOARD_VIEW_ONLY_EMAILS` for Marketing. Leave the view-only list empty until those addresses are known. Do not commit real addresses. The first launch creates `data/masten.db` with the 16 lists, 50 labels, and 15 custom fields. It does not create cards. Attachments land in `data/uploads` until Cloudflare R2 or a Vercel Blob token is set. Large PDFs and photos upload straight to that storage. See [Upload a large PDF or photo](#upload-a-large-pdf-or-photo).
 
 Sign in with Clerk. A verified email has to be on one of those lists, or already stored in the users table. Anyone else sees a page that asks them to talk to Jenny.
 
@@ -32,7 +32,7 @@ npm run dev
 
 ## What the board contains
 
-Lists, labels, and custom fields are the live board export in `src/data/live-board.json`: 19 lists in shop order, 50 labels with their Trello colors, and 15 custom fields. The shop dropdowns now live inside Materials. DO (Quantity) is a number. The other fields use the board’s exact dropdown options.
+Lists, labels, and custom fields are the live board export in `src/data/live-board.json`: 16 lists in shop order, 50 labels with their Trello colors, and 15 custom fields. The shop dropdowns now live inside Materials. DO (Quantity) is a number. The other fields use the board’s exact dropdown options.
 
 Each material has one status. The old Shop Status dropdown is part of that same list. Spelling variants that mean the same thing share one option (On Order, on_order, and Ordered are all Order Placed; VERIFY, Check Stock, and STATUS ? are Pending; every B.O. spelling is Backorder). The app does not read Google Sheets. Statuses change when someone sets them in the UI or when the intake API receives them. A daily stock check (below) is how the mats-in-stock sheet and the fillet sheet update existing cards.
 
@@ -50,6 +50,8 @@ Six unused lists are removed during database setup, and cards that are in those 
 | New List | New List |
 | Text Message | Text Messages |
 | Estimate/Quote | Estimates/Quotes |
+
+On Order Sheet, Verify Mat Before Ordering, and On Spreadsheet are not created. If a database still has one of those columns and it has no cards, setup deletes the column. If it has any card, including an archived card, setup leaves the column and the cards and writes a log line naming the column. Those three names are still material statuses. They are not board columns.
 
 `Jersey Re-Do's` and `Jersey Reduce` are renamed to **Re-do's**. The list id stays the same, so cards remain in that column.
 
@@ -82,7 +84,7 @@ Copy `.env.example` to `.env.local` for local overrides. Do not commit `.env.loc
 
 ## Deploy on Vercel
 
-The board starts empty of cards. Migration creates the 19 lists, 50 labels, and 15 custom fields. It copies `BOARD_FULL_ACCESS_EMAILS` and `BOARD_VIEW_ONLY_EMAILS` into the users table when those addresses are not already there, and it does not print the addresses. It does not insert cards. It does delete cards that are still in the six retired lists above, and only those cards. On a database that already has a list named New Work Orders, that row is renamed to Verified Orders. The list id and position are not changed, so every card in the column stays there. If a Verified Orders row was also created, its cards are moved onto the original list and the extra row is removed. Running the migration again does nothing to that column once the stored name is Verified Orders. People already in `users` stay. Old password hashes stay in the table and are not used.
+The board starts empty of cards. Migration creates the 16 lists, 50 labels, and 15 custom fields. It copies `BOARD_FULL_ACCESS_EMAILS` and `BOARD_VIEW_ONLY_EMAILS` into the users table when those addresses are not already there, and it does not print the addresses. It does not insert cards. It does delete cards that are still in the six retired lists above, and only those cards. It also deletes On Order Sheet, Verify Mat Before Ordering, and On Spreadsheet when those columns are empty. A card in one of those three columns is not deleted. On a database that already has a list named New Work Orders, that row is renamed to Verified Orders. The list id and position are not changed, so every card in the column stays there. If a Verified Orders row was also created, its cards are moved onto the original list and the extra row is removed. Running the migration again does nothing to that column once the stored name is Verified Orders. People already in `users` stay. Old password hashes stay in the table and are not used.
 
 1. Create a Cloudflare D1 database (dashboard, or `npx wrangler d1 create masten-production`). Copy the account id and the database UUID.
 2. Create a Cloudflare API token with Account permission **D1 Edit**. A read-only token cannot create tables or write cards.
@@ -372,7 +374,7 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/orders/12345/notes \
 curl -s -X POST http://127.0.0.1:4471/api/intake/orders/12345/move \
   -H "Authorization: Bearer dev-masten-intake-key" \
   -H "Content-Type: application/json" \
-  -d '{"list":"Verify Mat Before Ordering"}'
+  -d '{"list":"Special Orders"}'
 ```
 
 ### List work orders

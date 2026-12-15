@@ -41,7 +41,10 @@ describe("active work orders", () => {
       assert.equal(isActiveWorkOrder(list.kind, true), false);
     }
     assert.equal(LISTS[0]?.name, "Verified Orders");
-    assert.equal(LISTS[1]?.name, "On Order Sheet");
+    assert.equal(LISTS[1]?.name, "Order(s) Placed");
+    assert.equal(LISTS.some((list) => list.name === "On Order Sheet"), false);
+    assert.equal(LISTS.some((list) => list.name === "Verify Mat Before Ordering"), false);
+    assert.equal(LISTS.some((list) => list.name === "On Spreadsheet"), false);
     assert.deepEqual(activeWorkOrderRule().doneLists, [...DONE_LIST_NAMES]);
     assert.match(activeWorkOrderRule().summary, /Completed 🎊/);
     assert.match(activeWorkOrderRule().summary, /Ready to be Archived/);

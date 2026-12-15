@@ -149,7 +149,7 @@ const CARDS: SeedCard[] = [
   },
   {
     id: "card-camille",
-    list: "On Order Sheet",
+    list: "Order(s) Placed",
     customerName: "Camille Ortiz",
     phone: "303-555-0190",
     workOrderNumber: "50977",
@@ -236,7 +236,7 @@ const CARDS: SeedCard[] = [
   },
   {
     id: "card-helen",
-    list: "Verify Mat Before Ordering",
+    list: "Special Orders",
     customerName: "Helen Cho",
     phone: "303-555-0133",
     workOrderNumber: "51018",
@@ -264,7 +264,7 @@ const CARDS: SeedCard[] = [
   },
   {
     id: "card-owen",
-    list: "On Spreadsheet",
+    list: "Backorders",
     customerName: "Owen Park",
     phone: "303-555-0177",
     workOrderNumber: "50955",

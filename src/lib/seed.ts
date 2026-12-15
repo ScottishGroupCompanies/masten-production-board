@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import { CUSTOM_FIELDS, LABELS, LISTS, slugId } from "@/data/board-schema";
-import { canonicalizeOrderPlacedStatus, foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeProductionChecklists, removeUnusedLists, renameRedoList, renameVerifiedOrdersList } from "./board-maintenance";
+import { canonicalizeOrderPlacedStatus, foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeEmptyRetiredColumns, removeProductionChecklists, removeUnusedLists, renameRedoList, renameVerifiedOrdersList } from "./board-maintenance";
+import { isRetiredEmptyColumn } from "./board-lists";
 import { renumberSharedInvoices } from "./invoice-numbering";
 import { displayNameFromEmail, serverAllowlist } from "./allowlist";
 import { assertProductionConfig } from "./config";
@@ -66,6 +67,7 @@ async function setupDatabase(): Promise<void> {
   await renameRedoList();
   await renameVerifiedOrdersList();
   await seedCatalog();
+  await removeEmptyRetiredColumns();
   await removeUnusedLists();
   await removeProductionChecklists();
   await mergeShopStatuses();
@@ -76,7 +78,11 @@ async function setupDatabase(): Promise<void> {
 }
 
 export async function seedCatalog(): Promise<{ adminCreated: boolean }> {
-  if (LISTS.length !== 19) throw new Error(`Expected 19 lists, found ${LISTS.length}`);
+  const retiredInCatalog = LISTS.filter((list) => isRetiredEmptyColumn(list.name)).map((list) => list.name);
+  if (retiredInCatalog.length) {
+    throw new Error(`Retired columns are still in the board catalog: ${retiredInCatalog.join(", ")}`);
+  }
+  if (LISTS.length !== 16) throw new Error(`Expected 16 lists, found ${LISTS.length}`);
   if (LABELS.length !== 50) throw new Error(`Expected 50 labels, found ${LABELS.length}`);
   if (CUSTOM_FIELDS.length !== 15) throw new Error(`Expected 15 custom fields, found ${CUSTOM_FIELDS.length}`);
 
@@ -86,7 +92,8 @@ export async function seedCatalog(): Promise<{ adminCreated: boolean }> {
 
   await transaction(async (tx) => {
 
-    for (const [index, list] of LISTS.entries()) {
+    const catalog = LISTS.filter((list) => !isRetiredEmptyColumn(list.name));
+    for (const [index, list] of catalog.entries()) {
       await tx.run(
         `insert into lists (id, name, position, kind) values (?, ?, ?, ?)
          on conflict(name) do update set position = excluded.position, kind = excluded.kind`,

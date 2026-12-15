@@ -251,11 +251,11 @@ describe("Lifesaver status sync", { concurrency: 1 }, () => {
     assert.match(note, /^Lifesaver: Completed ✓ \(synced \d{1,2}\/\d{1,2} \d{1,2}:\d{2} [AP]M\)$/);
     assert.equal(board.cards.find((card) => card.id === first.id)?.lifesaverNote, note);
 
-    await moveCard(second.id, "Verify Mat Before Ordering", actor);
+    await moveCard(second.id, "Special Orders", actor);
     pending = await listPendingLifesaverSync();
     assert.equal(pending.length, 1);
     assert.equal(pending[0]?.direction, "reverted");
-    assert.equal(pending[0]?.toList, "Verify Mat Before Ordering");
+    assert.equal(pending[0]?.toList, "Special Orders");
     assert.equal(pending[0]?.lastSyncedLifesaverStatus, "In Production");
     await moveCard(second.id, "Matting", actor);
     pending = await listPendingLifesaverSync();

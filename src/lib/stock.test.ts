@@ -4,7 +4,7 @@ import { parseStatus, statusLabel, statusShort } from "@/data/board-schema";
 import { foldFilletInputs } from "./fillets";
 import { ORDER_PLACED, placementDecision, placementNote } from "./order-placement";
 import { canEditBoard, isDiscontinuedPath } from "./access";
-import { isRedoAlias, isRemovedList, listKey } from "./board-lists";
+import { isRedoAlias, isRemovedList, isRetiredEmptyColumn, listKey } from "./board-lists";
 import { tidyContact } from "./contact";
 import {
   codeKey,
@@ -34,6 +34,15 @@ describe("retired lists", () => {
     assert.equal(isRemovedList("Verified Orders"), false);
     assert.equal(isRemovedList("Re-do's"), false);
     assert.equal(isRemovedList("Stalled"), false);
+    assert.equal(isRemovedList("On Order Sheet"), false);
+    assert.equal(isRemovedList("Verify Mat Before Ordering"), false);
+    assert.equal(isRemovedList("On Spreadsheet"), false);
+    assert.equal(isRetiredEmptyColumn("On Order Sheet"), true);
+    assert.equal(isRetiredEmptyColumn("Verify Mat Before Ordering"), true);
+    assert.equal(isRetiredEmptyColumn("On Spreadsheet"), true);
+    assert.equal(isRetiredEmptyColumn("Verified Orders"), false);
+    assert.equal(isRetiredEmptyColumn("Re-do's"), false);
+    assert.equal(isRetiredEmptyColumn("Order(s) Placed"), false);
     assert.equal(listKey("Past Due - PRIORITY"), "past due priority");
   });
 

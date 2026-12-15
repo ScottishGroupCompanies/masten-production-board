@@ -5,6 +5,8 @@
  * Six unused lists are not in this file. A startup step deletes them if a
  * database still has them: Measure Stacked Frame, Past Due - PRIORITY,
  * Reed Projects, New List, Text Messages, Estimates/Quotes.
+ * On Order Sheet, Verify Mat Before Ordering, and On Spreadsheet are not
+ * columns here either. Setup removes those three only when they have no cards.
  */
 
 import liveBoard from "./live-board.json";
