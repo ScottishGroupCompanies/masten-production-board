@@ -21,6 +21,7 @@ import {
   removeMaterial,
   renameCardFile,
   saveCard,
+  saveCardDates,
   saveWorkingNotes,
 } from "@/app/actions";
 import { Button } from "@/components/ui/button";
@@ -35,12 +36,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CUSTOM_FIELD_KIND, MATERIAL_KINDS, STOCK_STATUSES, kindLabel } from "@/data/board-schema";
+import { committedShopDate } from "@/lib/card-dates";
 import { tidyContact } from "@/lib/contact";
 import { uploadBoardFile } from "@/lib/direct-upload-client";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
 
 type Action = { ok: boolean; error?: string };
+
+let dateSaves: Promise<void> = Promise.resolve();
+
+function enqueueDateSave(work: () => Promise<void>) {
+  dateSaves = dateSaves.then(work).catch(() => undefined);
+}
 
 export function CardDetailView({
   card,
@@ -223,8 +231,11 @@ export function CardDetailView({
             onSubmit={(event) => {
               event.preventDefault();
               if (!canEdit) return;
-              const data = new FormData(event.currentTarget);
+              const form = event.currentTarget;
+              const data = new FormData(form);
               const workOrder = String(data.get("workOrder") ?? "").trim();
+              const dueDate = readShopDate(form, "due");
+              const startDate = readShopDate(form, "start");
               act(() =>
                 saveCard(card.id, {
                   customerName: String(data.get("customer") ?? ""),
@@ -235,8 +246,8 @@ export function CardDetailView({
                   pieceIndex: Number(data.get("piece") || 1),
                   pieceCount: Number(data.get("of") || 1),
                   size: String(data.get("size") ?? ""),
-                  dueDate: String(data.get("due") ?? "") || null,
-                  startDate: String(data.get("start") ?? "") || null,
+                  ...(dueDate === undefined ? {} : { dueDate }),
+                  ...(startDate === undefined ? {} : { startDate }),
                   sharedMats: String(data.get("sharedMats") ?? ""),
                   artDescription: String(data.get("artDescription") ?? ""),
                   artLocation: String(data.get("artLocation") ?? ""),
@@ -257,8 +268,24 @@ export function CardDetailView({
             <DarkField name="invoice" label="Invoice #" defaultValue={card.invoiceNumber ?? ""} />
             <DarkField name="piece" label="Piece" defaultValue={String(card.pieceIndex ?? 1)} />
             <DarkField name="of" label="of" defaultValue={String(card.pieceCount ?? 1)} />
-            <DarkField name="due" label="Due date" type="date" defaultValue={card.dueDate ?? ""} />
-            <DarkField name="start" label="Start date" type="date" defaultValue={card.startDate ?? ""} />
+            <OrderDateField
+              key={`${card.id}:due`}
+              cardId={card.id}
+              name="due"
+              label="Due date"
+              savedValue={card.dueDate ?? ""}
+              canEdit={canEdit}
+              onCommit={(value) => saveCardDates(card.id, { dueDate: value })}
+            />
+            <OrderDateField
+              key={`${card.id}:start`}
+              cardId={card.id}
+              name="start"
+              label="Start date"
+              savedValue={card.startDate ?? ""}
+              canEdit={canEdit}
+              onCommit={(value) => saveCardDates(card.id, { startDate: value })}
+            />
             <DarkArea name="sharedMats" label="Shared Mats" defaultValue={card.sharedMats} />
             <DarkArea name="artDescription" label="Art Description" defaultValue={card.artDescription} />
             <DarkArea name="artLocation" label="Art Location" defaultValue={card.artLocation} />
@@ -579,6 +606,81 @@ function toneClass(value: string) {
     return "border-amber-300 bg-amber-100 font-medium text-amber-950";
   }
   return "border-zinc-300 bg-zinc-50 text-zinc-900";
+}
+
+function readShopDate(form: HTMLFormElement, name: string): string | null | undefined {
+  const element = form.elements.namedItem(name);
+  if (!(element instanceof HTMLInputElement)) return undefined;
+  return committedShopDate(element.value, element.validity.badInput);
+}
+
+function OrderDateField({
+  cardId,
+  name,
+  label,
+  savedValue,
+  canEdit,
+  onCommit,
+}: {
+  cardId: string;
+  name: string;
+  label: string;
+  savedValue: string;
+  canEdit: boolean;
+  onCommit: (value: string | null) => Promise<Action>;
+}) {
+  const router = useRouter();
+  const saved = useRef(savedValue);
+  const pending = useRef<string | null>(null);
+
+  function commit(input: HTMLInputElement) {
+    if (!canEdit) return;
+    const next = committedShopDate(input.value, input.validity.badInput);
+    if (next === undefined) return;
+    const target = next ?? "";
+    if (target === saved.current || target === pending.current) return;
+    pending.current = target;
+    enqueueDateSave(async () => {
+      if (pending.current !== target) return;
+      try {
+        const result = await onCommit(next);
+        if (pending.current !== target) return;
+        pending.current = null;
+        if (!result.ok) {
+          toast.error(result.error ?? "Could not save the date");
+          return;
+        }
+        saved.current = target;
+        toast.success(next ? `${label} saved` : `${label} cleared`);
+        router.refresh();
+      } catch {
+        if (pending.current === target) pending.current = null;
+        toast.error("Could not save the date");
+      }
+    });
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={`${cardId}-${name}`} className="text-zinc-700">{label}</Label>
+      <Input
+        id={`${cardId}-${name}`}
+        name={name}
+        type="date"
+        defaultValue={savedValue}
+        className="h-10 border-zinc-300 bg-white text-zinc-900"
+        onChange={(event) => {
+          // Arrow keys fire input events while the date is still being edited.
+          // The change event is the picker's commit, or the field leaving a typed value.
+          if (event.nativeEvent.type !== "change") return;
+          if (event.currentTarget instanceof HTMLInputElement) commit(event.currentTarget);
+        }}
+        onBlur={(event) => {
+          if (event.currentTarget instanceof HTMLInputElement) commit(event.currentTarget);
+        }}
+      />
+    </div>
+  );
 }
 
 function DarkField({ name, label, defaultValue, required, type = "text", className }: { name: string; label: string; defaultValue: string; required?: boolean; type?: string; className?: string }) {

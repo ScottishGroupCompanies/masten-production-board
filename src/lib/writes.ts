@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { CUSTOM_FIELDS, kindLabel, parseKind, parseStatus, statusLabel, type MaterialKind, type StockStatus } from "@/data/board-schema";
 import type { Actor, CardInput } from "./board-types";
 import { CardError } from "./board-types";
+import { storedShopDate } from "./card-dates";
 import { tidyContact } from "./contact";
 import { discontinuedStemSet } from "./discontinued";
 import { get, run, transaction, type Tx } from "./db";
@@ -224,6 +225,45 @@ export async function createWorkCard(input: CardInput, actor: Actor) {
 
 function shopDateDefault(value: string | null | undefined) {
   return value || null;
+}
+
+/** Write start and due dates without touching the rest of the card. */
+export async function updateCardDates(
+  id: string,
+  input: { dueDate?: string | null; startDate?: string | null },
+  actor: Actor,
+) {
+  const due = input.dueDate === undefined ? undefined : storedShopDate(input.dueDate);
+  const start = input.startDate === undefined ? undefined : storedShopDate(input.startDate);
+  if (due === undefined && start === undefined) return;
+
+  await transaction(async (tx) => {
+    const rows = await tx.all<{ due_date: string | null; start_date: string | null }>(
+      "select due_date, start_date from cards where id = ?",
+      [id],
+    );
+    const card = rows[0];
+    if (!card) throw new CardError("Card not found.", 404);
+    const sets: string[] = [];
+    const params: (string | null)[] = [];
+    const changes: string[] = [];
+    if (due !== undefined && due !== card.due_date) {
+      sets.push("due_date = ?");
+      params.push(due);
+      changes.push("due date");
+    }
+    if (start !== undefined && start !== card.start_date) {
+      sets.push("start_date = ?");
+      params.push(start);
+      changes.push("start date");
+    }
+    if (!sets.length) return;
+    const now = new Date().toISOString();
+    sets.push("updated_at = ?");
+    params.push(now, id);
+    await tx.run(`update cards set ${sets.join(", ")} where id = ?`, params);
+    await activity(tx, id, actor, "updated", `${actor.name} updated ${changes.join(", ")}.`);
+  });
 }
 
 export async function updateWorkCard(id: string, input: CardInput, actor: Actor) {
