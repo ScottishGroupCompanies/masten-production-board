@@ -410,12 +410,12 @@ function FilterBar({
     <div className="shrink-0 border-b bg-[#f7f3ea] px-3 py-2 sm:px-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative w-full sm:min-w-[220px] sm:flex-1">
-          <Search className="pointer-events-none absolute top-3 left-2.5 size-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-3 left-2.5 size-4 text-muted-foreground dark:text-zinc-600" />
           <Input
             value={filters.q}
             onChange={(event) => setFilters({ ...filters, q: event.target.value })}
             placeholder="Customer, W.O., invoice, material"
-            className="h-11 min-h-11 pl-8"
+            className="h-11 min-h-11 border-[#948b7c] bg-white pl-8 text-foreground placeholder:text-muted-foreground dark:border-[#948b7c] dark:bg-white dark:text-zinc-900 dark:placeholder:text-zinc-600"
             aria-label="Search cards"
           />
         </div>
