@@ -6,9 +6,10 @@ import { storedShopDate } from "./card-dates";
 import { tidyContact } from "./contact";
 import { resolveStoredPhones } from "./phones";
 import { discontinuedStemSet } from "./discontinued";
-import { get, run, transaction, type Tx } from "./db";
+import { all, get, run, transaction, type Tx } from "./db";
 import { describeAttachment, DIRECT_UPLOAD_MAX_BYTES } from "./attachment-policy";
 import { isOrderPdf, pdfFilename } from "./pdf";
+import { isStoredPdf, previousOrderPdfs } from "./order-pdf";
 import { assertStorageKey, removeUpload, safeFilename, saveUpload } from "./storage";
 import { formatStamp } from "./format";
 import { ORDER_PLACED, NEW_WORK_ORDERS, placementDecision, placementNote } from "./order-placement";
@@ -832,6 +833,53 @@ export async function attachFile(
       await activity(tx, cardId, actor, "attachment", `${actor.name} attached ${filename}.`);
     }
   });
+}
+
+/**
+ * Store the newest order PDF and drop older PDF rows on this card.
+ * Image rows and their storage keys are left as they are.
+ */
+export async function replaceOrderPdf(
+  cardId: string,
+  file: { filename: string; mimeType: string; bytes: Buffer },
+  actor: Actor,
+) {
+  const prepared = prepareAttachment(file, true);
+  const card = await get<{ id: string }>("select id from cards where id = ?", [cardId]);
+  if (!card) throw new CardError("Card not found.", 404);
+  const existing = await all<{ id: string; filename: string; mime_type: string; storage_key: string }>(
+    "select id, filename, mime_type, storage_key from attachments where card_id = ?",
+    [cardId],
+  );
+  const doomed = previousOrderPdfs(existing.map((row) => ({
+    id: row.id,
+    filename: row.filename,
+    mimeType: row.mime_type,
+    storageKey: row.storage_key,
+  })));
+  const photos = existing.filter((row) => !isStoredPdf({ filename: row.filename, mimeType: row.mime_type })).length;
+  const storageKey = `${cardId}/${randomUUID()}-${prepared.filename}`;
+  await saveUpload(storageKey, prepared.bytes, prepared.mimeType);
+  await transaction(async (tx) => {
+    const still = await tx.all<{ id: string }>("select id from cards where id = ?", [cardId]);
+    if (!still[0]) throw new CardError("Card not found.", 404);
+    for (const old of doomed) {
+      await tx.run("delete from attachments where id = ?", [old.id]);
+    }
+    await tx.run(
+      "insert into attachments (id, card_id, filename, mime_type, byte_size, storage_key, is_cover, created_at) values (?, ?, ?, ?, ?, ?, 0, ?)",
+      [randomUUID(), cardId, prepared.filename, prepared.mimeType, prepared.bytes.length, storageKey, new Date().toISOString()],
+    );
+    await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), cardId]);
+    const photoNote = photos === 1 ? "1 photo kept" : `${photos} photos kept`;
+    await activity(tx, cardId, actor, "attachment", `${actor.name} replaced the order PDF (${photoNote}).`);
+  });
+  for (const old of doomed) {
+    if (old.storageKey === storageKey) continue;
+    await removeUpload(old.storageKey).catch((error) => {
+      console.error(`Could not delete replaced order PDF ${old.storageKey}`, error);
+    });
+  }
 }
 
 export async function registerStoredFile(

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import { CUSTOM_FIELDS, LABELS, LISTS, slugId } from "@/data/board-schema";
 import { canonicalizeOrderPlacedStatus, foldFilletsIntoMaterials, mergeShopStatuses, normalizePackMaterials, removeEmptyRetiredColumns, removeProductionChecklists, removeUnusedLists, renameRedoList, renameVerifiedOrdersList } from "./board-maintenance";
+import { isTransientDatabaseError } from "./d1";
 import { isRetiredEmptyColumn } from "./board-lists";
 import { renumberSharedInvoices } from "./invoice-numbering";
 import { displayNameFromEmail, serverAllowlist } from "./allowlist";
@@ -12,7 +13,9 @@ import { RETIRED_PASSWORD_HASH } from "./users";
  * Bump when `migrate()` or a one-time maintenance pass changes.
  * Lists, labels, custom fields, and the allowlist env vars are already part
  * of the ready token, so those changes re-run setup without a bump.
- * A cold start whose stored token matches reads one meta row and stops.
+ * A cold start whose stored token matches reads that marker and then checks
+ * for empty retired columns. The column check also runs on a warm process,
+ * so a restored empty column is removed without waiting for a new marker.
  */
 export const DATABASE_SETUP_VERSION = "1";
 export const DATABASE_READY_META_KEY = "database_ready";
@@ -187,14 +190,26 @@ async function applyDatabase(token: string, generationAtStart: number): Promise<
   await writeReadyMarker(token);
 }
 
+async function sweepRestoredColumns(generationAtStart: number): Promise<void> {
+  if (generation !== generationAtStart) return;
+  try {
+    await removeEmptyRetiredColumns({ logKept: false });
+  } catch (error) {
+    if (!isTransientDatabaseError(error)) throw error;
+    console.error("Retired-column sweep did not finish. The next request will try again.");
+  }
+}
+
 export function ensureDatabase(): Promise<void> {
   const token = databaseReadyToken();
-  if (applied?.token === token) return applied.promise;
-  const generationAtStart = ++generation;
-  const promise = applyDatabase(token, generationAtStart).catch((error) => {
-    if (applied?.promise === promise) applied = null;
-    throw error;
-  });
-  applied = { token, promise };
-  return promise;
+  if (!applied || applied.token !== token) {
+    const generationAtStart = ++generation;
+    const promise = applyDatabase(token, generationAtStart).catch((error) => {
+      if (applied?.promise === promise) applied = null;
+      throw error;
+    });
+    applied = { token, promise };
+  }
+  const generationAtStart = generation;
+  return applied.promise.then(() => sweepRestoredColumns(generationAtStart));
 }

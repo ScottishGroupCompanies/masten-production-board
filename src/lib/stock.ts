@@ -200,3 +200,47 @@ export function urgentLine<T extends { kind: string; stockStatus: StockStatus }>
   if (!matches.length) return null;
   return [...matches].sort((a, b) => statusRank(a.stockStatus) - statusRank(b.stockStatus))[0];
 }
+
+/**
+ * One row per kind and item code, in shop kind order.
+ * Two different frames stay two rows. The same code keeps the more urgent status.
+ * Kind is whatever is stored. This does not relabel a frame as a fillet.
+ */
+export function frontMaterialLines<T extends { kind: string; itemCode: string; stockStatus: StockStatus; position?: number }>(lines: T[]): T[] {
+  const kindIndex = new Map<string, number>([
+    ["frame", 0],
+    ["inner_stacked_frame", 1],
+    ["second_stacked_frame", 2],
+    ["third_stacked_frame", 3],
+    ["top_mat", 4],
+    ["second_mat", 5],
+    ["third_mat", 6],
+    ["fillet", 7],
+    ["glazing", 8],
+    ["backing", 9],
+    ["stretcher", 10],
+    ["fabric", 11],
+    ["engraving", 12],
+  ]);
+  const ordered = [...lines].sort((a, b) => {
+    const ai = kindIndex.get(a.kind) ?? 50;
+    const bi = kindIndex.get(b.kind) ?? 50;
+    if (ai !== bi) return ai - bi;
+    return (a.position ?? 0) - (b.position ?? 0);
+  });
+  const result: T[] = [];
+  const indexByKey = new Map<string, number>();
+  for (const line of ordered) {
+    const code = line.itemCode.trim();
+    if (!code) continue;
+    const key = `${line.kind}\n${codeKey(code)}`;
+    const existing = indexByKey.get(key);
+    if (existing === undefined) {
+      indexByKey.set(key, result.length);
+      result.push(line);
+      continue;
+    }
+    if (statusRank(line.stockStatus) < statusRank(result[existing].stockStatus)) result[existing] = line;
+  }
+  return result;
+}

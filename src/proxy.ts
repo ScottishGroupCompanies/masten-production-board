@@ -1,3 +1,5 @@
+// Next.js 16 proxy. @opennextjs/cloudflare bundles this file as Worker middleware.
+// Do not add src/middleware.ts as well: Next.js 16 fails the build when both exist.
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextMiddleware, type NextRequest } from "next/server";
 import { isMachinePath } from "@/lib/access";

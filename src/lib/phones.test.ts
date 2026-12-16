@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { tidyContact } from "./contact";
 import { cardTitle } from "./format";
-import { phoneKindFromLabel, resolveStoredPhones, unmatchedSavedPhone } from "./phones";
+import { displayPhoneFields, explicitPhoneKind, phoneKindFromLabel, resolveStoredPhones, unmatchedSavedPhone } from "./phones";
 
 describe("labeled phones", () => {
   test("maps Lifesaver labels onto cell, home, and work", () => {
@@ -76,6 +76,30 @@ describe("labeled phones", () => {
     assert.equal(stored.phone, "303-555-0148");
     assert.equal(unmatchedSavedPhone(stored.phone, stored), "");
     assert.equal(unmatchedSavedPhone("720-555-0160", stored), "");
+  });
+
+  test("shows the old phone in the labeled field and does not guess a bare number", () => {
+    assert.equal(explicitPhoneKind("Cell 303-555-0199", "303-555-0199"), "cell");
+    assert.equal(explicitPhoneKind("Home: (303) 555-0199", "303-555-0199"), "home");
+    assert.equal(explicitPhoneKind("Cell", "303-555-0199"), "cell");
+    assert.equal(explicitPhoneKind("Home phone", "303-555-0199"), "home");
+    assert.equal(explicitPhoneKind("", "303-555-0199"), null);
+    assert.equal(explicitPhoneKind("303-555-0199", "303-555-0199"), null);
+    assert.equal(explicitPhoneKind("Cell 303-555-0199, Work 303-555-0199", "303-555-0199"), null);
+    assert.equal(explicitPhoneKind("Call after 5", "303-555-0199"), null);
+
+    assert.deepEqual(
+      displayPhoneFields({ phone: "303-555-0199", cell: "", home: "", work: "", additional: "Work 303-555-0199" }),
+      { cell: "", home: "", work: "303-555-0199" },
+    );
+    assert.deepEqual(
+      displayPhoneFields({ phone: "303-555-0199", cell: "", home: "", work: "" }),
+      { cell: "", home: "", work: "" },
+    );
+    assert.deepEqual(
+      displayPhoneFields({ phone: "303-555-0199", cell: "303-555-0101", home: "", work: "", additional: "Cell" }),
+      { cell: "303-555-0101", home: "", work: "" },
+    );
   });
 
   test("drops every stored customer number from additional contact", () => {

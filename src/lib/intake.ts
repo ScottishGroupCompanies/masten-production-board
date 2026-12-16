@@ -12,7 +12,7 @@ import { applyStockCheck } from "./stock-sync";
 import { removeUpload } from "./storage";
 import { applyInvoiceNumbering, matchWorkOrderPiece, pieceForDisplay } from "./invoice-numbering";
 import { deletePendingLifesaverEvents } from "./lifesaver-sync";
-import { addNote, attachFile, createWorkCard, moveCard, setMaterialLines, updateWorkCard } from "./writes";
+import { addNote, attachFile, createWorkCard, moveCard, replaceOrderPdf, setMaterialLines, updateWorkCard } from "./writes";
 
 const actor = { name: BOT_NAME, userId: null as string | null };
 
@@ -365,11 +365,26 @@ export async function stockOrder(workOrder: string, body: unknown) {
   return { workOrderNumber: workOrder, updated: pieces.map((piece) => piece.piece_index) };
 }
 
-export async function attachOrder(workOrder: string, pieceIndex: number | undefined, file: { filename: string; mimeType: string; bytes: Buffer }) {
+export async function attachOrder(
+  workOrder: string,
+  pieceIndex: number | undefined,
+  file: { filename: string; mimeType: string; bytes: Buffer },
+  options?: { replaceOrderPdf?: boolean },
+) {
   const pieces = await targetPieces(workOrder, pieceIndex);
   if (pieces.length !== 1) throw new CardError("Provide pieceIndex when a work order has more than one piece.");
+  if (options?.replaceOrderPdf) {
+    await replaceOrderPdf(pieces[0].id, file, actor);
+    return {
+      workOrderNumber: workOrder,
+      pieceIndex: pieces[0].piece_index,
+      filename: file.filename,
+      cardId: pieces[0].id,
+      replacedOrderPdf: true,
+    };
+  }
   await attachFile(pieces[0].id, file, actor);
-  return { workOrderNumber: workOrder, pieceIndex: pieces[0].piece_index, filename: file.filename, cardId: pieces[0].id };
+  return { workOrderNumber: workOrder, pieceIndex: pieces[0].piece_index, filename: file.filename, cardId: pieces[0].id, replacedOrderPdf: false };
 }
 
 export async function readDiscontinuedMats() {

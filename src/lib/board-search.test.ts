@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { MaterialKind, StockStatus } from "@/data/board-schema";
-import { cardMatchesQuery, cardMatchesSearch, materialCodeMatches, type CardSearchFilters } from "./board-search";
+import { cardMatchesQuery, cardMatchesSearch, firstVisibleListId, materialCodeMatches, type CardSearchFilters } from "./board-search";
 import type { BoardCard, MaterialView } from "./board-types";
 
 function line(kind: MaterialKind, itemCode: string, stockStatus: StockStatus = "in_stock"): MaterialView {
@@ -144,6 +144,28 @@ describe("board search", () => {
     assert.equal(cardMatchesQuery(helen, "W.O.26530"), true);
     assert.equal(cardMatchesQuery(helen, "5550148"), false);
     assert.equal(cardMatchesQuery(helen, "Cole"), false);
+  });
+
+  test("a code in the description matches a card that has no material rows", () => {
+    const bare = card({
+      materials: [],
+      searchText: "Frame BEL-520668 and fillet ST-170. Top mat C-9810 White.",
+    });
+    assert.equal(cardMatchesQuery(bare, "BEL520668"), true);
+    assert.equal(cardMatchesQuery(bare, "ST170"), true);
+    assert.equal(cardMatchesQuery(bare, "C9810"), true);
+    assert.equal(cardMatchesQuery(bare, "C981"), false);
+    assert.equal(cardMatchesQuery(card({ materials: [], searchText: "" }), "C9810"), false);
+  });
+
+  test("search scrolls toward the leftmost column that still has a match", () => {
+    const lists = ["verified", "mats", "join"];
+    const matches = [
+      { listId: "join" },
+      { listId: "mats" },
+    ];
+    assert.equal(firstVisibleListId(lists, matches), "mats");
+    assert.equal(firstVisibleListId(lists, []), null);
   });
 
   test("a text match does not require the code to be on a material", () => {

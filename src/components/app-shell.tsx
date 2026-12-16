@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AccountButton } from "@/components/account-button";
+import { ClearLoadError } from "@/components/clear-load-error";
 import { MastenWordmark } from "@/components/masten-wordmark";
 import { canOpenUsers, roleLabel } from "@/lib/access";
 import type { CurrentUser } from "@/lib/auth";
@@ -29,6 +30,7 @@ export function AppShell({
   const fullAccess = canOpenUsers(user.role);
   return (
     <div className="flex h-dvh flex-col">
+      <ClearLoadError />
       <header className="flex shrink-0 items-center gap-2 border-b bg-[#f8f5ef] px-3 py-2 text-zinc-900 sm:gap-x-3 sm:px-4 sm:py-2.5">
         <Link href="/" className="flex shrink-0 items-center gap-3" aria-label="Masten production board">
           <MastenWordmark priority />

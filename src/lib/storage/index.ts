@@ -27,7 +27,8 @@ export function storageKeyFromUrl(url: string): string | null {
 
 export type LocatedAttachment =
   | { kind: "redirect"; url: string }
-  | { kind: "bytes"; bytes: Buffer };
+  | { kind: "bytes"; bytes: Buffer }
+  | { kind: "missing" };
 
 export async function saveUpload(storageKey: string, data: Buffer, mimeType?: string): Promise<void> {
   requireRemoteStorageInProduction();
@@ -87,7 +88,8 @@ export async function readUpload(storageKey: string): Promise<Buffer> {
 
 /**
  * Signed-in attachment route. R2 objects redirect to the public URL or a presigned GET.
- * Objects that are not in R2 are streamed from Vercel Blob or local disk.
+ * A legacy Blob object redirects to its public URL when the Blob token is set.
+ * A key that is in neither store is missing. This does not copy or delete the file.
  */
 export async function locateAttachment(
   storageKey: string,
@@ -106,7 +108,15 @@ export async function locateAttachment(
       return { kind: "redirect", url: await r2PresignedGet(key, options) };
     }
   }
-  return { kind: "bytes", bytes: await readStored(key, { skipR2: true }) };
+  const blob = await statBlobObject(key);
+  if (blob?.url && !options.download) return { kind: "redirect", url: blob.url };
+  if (blob) {
+    const bytes = await readBlobObject(key);
+    if (bytes) return { kind: "bytes", bytes };
+  }
+  const local = await localStat(key);
+  if (!local) return { kind: "missing" };
+  return { kind: "bytes", bytes: await localRead(key) };
 }
 
 export async function removeUpload(storageKey: string): Promise<void> {

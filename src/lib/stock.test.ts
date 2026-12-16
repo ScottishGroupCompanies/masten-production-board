@@ -8,6 +8,7 @@ import { isRedoAlias, isRemovedList, isRetiredEmptyColumn, listKey } from "./boa
 import { tidyContact } from "./contact";
 import {
   codeKey,
+  frontMaterialLines,
   coerceStatus,
   defaultStatusFor,
   discontinuedStems,
@@ -17,6 +18,22 @@ import {
   resolveDimensions,
   statusFromSheet,
 } from "./stock";
+
+describe("card front materials", () => {
+  test("keeps two different frames and a fillet, and does not relabel the second frame", () => {
+    const lines = frontMaterialLines([
+      { id: "a", kind: "frame", itemCode: "BEL520668", stockStatus: "not_in_stock" as const, position: 0 },
+      { id: "b", kind: "frame", itemCode: "ST170", stockStatus: "not_in_stock" as const, position: 1 },
+      { id: "c", kind: "fillet", itemCode: "L151", stockStatus: "in_stock" as const, position: 2 },
+      { id: "d", kind: "frame", itemCode: "BEL-520668", stockStatus: "here" as const, position: 3 },
+    ]);
+    assert.deepEqual(lines.map((line) => [line.kind, line.itemCode, line.stockStatus]), [
+      ["frame", "BEL520668", "not_in_stock"],
+      ["frame", "ST170", "not_in_stock"],
+      ["fillet", "L151", "in_stock"],
+    ]);
+  });
+});
 
 describe("retired lists", () => {
   test("matches David's six columns and not the columns that stay", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { claimBoardLoadRetry } from "@/lib/load-retry";
 
 export default function Error({
   reset,
@@ -16,6 +17,9 @@ export default function Error({
       if (event.persisted) again?.();
     }
     window.addEventListener("pageshow", onPageShow);
+    // A phone can reopen onto this page after a transient database failure.
+    // Retry once. A second failure stays here so the page cannot loop.
+    if (claimBoardLoadRetry()) again?.();
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [again]);
 

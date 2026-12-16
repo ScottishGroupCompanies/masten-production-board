@@ -201,6 +201,9 @@ export async function getBoard(): Promise<BoardData> {
           labels: labelsByCard.get(card.id) ?? [],
           assignees: peopleByCard.get(card.id) ?? [],
           materials: lines,
+          searchText: [card.art_description, card.shared_mats, card.additional_contact, card.connected_orders, card.art_location, card.working_notes]
+            .filter(Boolean)
+            .join("\n"),
           coverAttachmentId: coverByCard.get(card.id) ?? null,
           hasPdf: pdfCardIds.has(card.id),
           historical,
@@ -216,9 +219,9 @@ export async function getBoard(): Promise<BoardData> {
   };
 }
 
-export async function getCard(id: string): Promise<CardDetail | null> {
-  const board = await getBoard();
-  const card = board.cards.find((item) => item.id === id);
+export async function getCard(id: string, existingBoard?: BoardData): Promise<CardDetail | null> {
+  const boardData = existingBoard ?? await getBoard();
+  const card = boardData.cards.find((item) => item.id === id);
   if (!card) return null;
   const row = await get<CardRow>(
     `select cards.*, lists.name as list_name, lists.kind as list_kind
@@ -304,7 +307,7 @@ export async function getCard(id: string): Promise<CardDetail | null> {
             pieceIndex: item.piece_index,
             pieceCount: item.piece_count,
           },
-          board.cards
+          boardData.cards
             .filter((mate) => !mate.historical && mate.invoiceNumber && mate.invoiceNumber === item.invoice_number)
             .map((mate) => mate.workOrderNumber),
         );

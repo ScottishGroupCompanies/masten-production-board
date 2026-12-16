@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "masten-production-board",
+  "main": ".open-next/worker.js",
+  "upload_source_maps": true,
+  // Live hostname. A deploy without this route can drop board.mastenonline.com.
+  "routes": [{ "pattern": "board.mastenonline.com", "custom_domain": true }],
+  "compatibility_date": "2026-12-11",
+  // Next's instrumentation hook uses fetch redirect: "error". Workers reject that without this flag.
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  }
+}

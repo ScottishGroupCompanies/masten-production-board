@@ -42,7 +42,7 @@ export function materialCodeMatches(itemCode: string, query: string): boolean {
 type SearchableCard = Pick<
   BoardCard,
   "customerName" | "workOrderNumber" | "invoiceNumber" | "phone" | "phoneCell" | "phoneHome" | "phoneWork" | "size" | "title" | "materials"
->;
+> & { searchText?: string };
 
 /**
  * Case-insensitive substring on customer, work order, invoice, phone numbers, size, and title.
@@ -66,7 +66,26 @@ export function cardMatchesQuery(card: SearchableCard, query: string): boolean {
     .join(" ")
     .toLowerCase();
   if (haystack.includes(text)) return true;
-  return card.materials.some((line) => materialCodeMatches(line.itemCode, query));
+  if (card.materials.some((line) => materialCodeMatches(line.itemCode, query))) return true;
+  const extra = card.searchText ?? "";
+  if (!extra) return false;
+  if (extra.toLowerCase().includes(text)) return true;
+  return textHasMaterialCode(extra, query);
+}
+
+/** Hyphenated codes in a sentence stay one code. Slashes and spaces still separate codes. */
+function textHasMaterialCode(text: string, query: string): boolean {
+  if (materialCodeMatches(text, query)) return true;
+  for (const token of text.split(/[^A-Za-z0-9-]+/)) {
+    if (materialCodeMatches(token, query)) return true;
+  }
+  return false;
+}
+
+/** Leftmost column that still has a card after the board filter. */
+export function firstVisibleListId(listIds: string[], cards: { listId: string }[]): string | null {
+  const present = new Set(cards.map((card) => card.listId));
+  return listIds.find((id) => present.has(id)) ?? null;
 }
 
 function addDays(iso: string, days: number) {
