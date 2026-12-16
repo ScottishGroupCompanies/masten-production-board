@@ -71,6 +71,7 @@ export function CardDetailView({
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [uploading, setUploading] = useState<"pdf" | "photo" | null>(null);
+  const [photoProgress, setPhotoProgress] = useState<{ done: number; total: number } | null>(null);
   const shownPhones = displayPhoneFields({
     phone: card.phone,
     cell: card.phoneCell,
@@ -112,6 +113,50 @@ export function CardDetailView({
         router.refresh();
       }
     } finally {
+      setUploading(null);
+    }
+  }
+
+  // Uploads the selected photos one after another through the same path as a single photo.
+  async function uploadPhotos(files: File[]) {
+    if (files.length === 0 || uploading) return;
+    if (files.length === 1) {
+      await upload("photo", files[0]);
+      return;
+    }
+    setUploading("photo");
+    setPhotoProgress({ done: 0, total: files.length });
+    const failed: string[] = [];
+    let added = 0;
+    try {
+      for (let index = 0; index < files.length; index++) {
+        const file = files[index];
+        setPhotoProgress({ done: index + 1, total: files.length });
+        let error: string | null = null;
+        try {
+          const result = await uploadBoardFile(card.id, "photo", {
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            body: file,
+          });
+          if (!result.ok) error = result.error ?? "Could not upload";
+        } catch {
+          error = "Could not upload";
+        }
+        if (error) failed.push(`${file.name} (${error})`);
+        else added++;
+      }
+      if (failed.length === 0) toast.success(`${added} photos added`);
+      else {
+        if (added > 0) toast.success(`${added} of ${files.length} photos added`);
+        toast.error(`Could not upload ${failed.length === 1 ? "this photo" : "these photos"}: ${failed.join(", ")}`, {
+          duration: 10000,
+        });
+      }
+      if (added > 0) router.refresh();
+    } finally {
+      setPhotoProgress(null);
       setUploading(null);
     }
   }
@@ -193,11 +238,19 @@ export function CardDetailView({
             <h3 className="text-base font-semibold text-zinc-800">Photos</h3>
             {canEdit ? (
               <UploadControl
-                label={uploading === "photo" ? "Uploading…" : "Add photo"}
+                label={
+                  uploading === "photo"
+                    ? photoProgress
+                      ? `Uploading ${photoProgress.done} of ${photoProgress.total}…`
+                      : "Uploading…"
+                    : "Add photo"
+                }
                 accept="image/*"
+                multiple
                 disabled={uploading !== null}
                 tone="outline"
                 onFile={(file) => upload("photo", file)}
+                onFiles={(files) => uploadPhotos(files)}
               />
             ) : null}
           </div>
@@ -486,13 +539,17 @@ function UploadControl({
   accept,
   disabled,
   tone,
+  multiple = false,
   onFile,
+  onFiles,
 }: {
   label: string;
   accept: string;
   disabled: boolean;
   tone: "primary" | "outline";
+  multiple?: boolean;
   onFile: (file: File) => void;
+  onFiles?: (files: File[]) => void;
 }) {
   const primary = tone === "primary";
   return (
@@ -506,12 +563,18 @@ function UploadControl({
       <input
         type="file"
         accept={accept}
+        multiple={multiple}
         disabled={disabled}
         className="sr-only"
         onChange={(event) => {
           const input = event.currentTarget;
-          const file = input.files?.[0];
+          const files = Array.from(input.files ?? []);
           input.value = "";
+          if (multiple && onFiles) {
+            if (files.length) onFiles(files);
+            return;
+          }
+          const file = files[0];
           if (file) onFile(file);
         }}
       />
