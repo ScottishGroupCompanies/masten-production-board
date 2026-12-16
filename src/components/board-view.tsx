@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -17,19 +17,39 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Archive, FileText, Lock, LockOpen, Plus, Search } from "lucide-react";
+import { SortableContext, useSortable, verticalListSortingStrategy, type SortingStrategy } from "@dnd-kit/sortable";
+import { Archive, ArrowUpDown, FileText, Lock, LockOpen, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { archiveCard, createCard, loadCard, moveCardTo, saveOrder } from "@/app/actions";
 import { CardDetailView } from "@/components/card-detail";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { STOCK_STATUSES, TILE_MATERIALS, kindLabel, statusBucket, statusShort } from "@/data/board-schema";
 import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
-import { applyOrder, indicatorIndex, openCards, orderAgrees, planCardMove, sameOrder, type MovePlan, type OrderGroup } from "@/lib/board-drag";
+import { applyOrder, indicatorIndex, openCards, orderAgrees, sameOrder, type MovePlan, type OrderGroup } from "@/lib/board-drag";
+import {
+  COLUMN_SORTS,
+  columnSortLabel,
+  columnSortShortLabel,
+  isColumnSort,
+  planMoveWithColumnSort,
+  readColumnSorts,
+  sortColumnCards,
+  writeColumnSorts,
+  type ColumnSort,
+} from "@/lib/column-sort";
 import { cardMatchesSearch, firstVisibleListId, type CardSearchFilters } from "@/lib/board-search";
 import type { BoardCard, BoardData, CardDetail } from "@/lib/board-types";
 import { frontMaterialLines } from "@/lib/stock";
@@ -56,7 +76,10 @@ const collisionDetection: CollisionDetection = (args) => {
   return closestCorners(args);
 };
 
-type DropPreview = { listId: string; index: number };
+type DropPreview = { listId: string; index: number | null };
+
+/** A sorted column keeps its painted order while a card is dragged. */
+const holdColumnOrder: SortingStrategy = () => null;
 
 function pointerFromEvent(event: { activatorEvent: Event; delta?: { x: number; y: number } }) {
   const activator = event.activatorEvent;
@@ -92,10 +115,17 @@ function targetUnderPointer(x: number, y: number) {
   return "";
 }
 
-function previewFor(cards: BoardCard[], activeId: string, overId: string, pointerY: number | null): (DropPreview & { plan: MovePlan }) | null {
+function previewFor(
+  cards: BoardCard[],
+  activeId: string,
+  overId: string,
+  pointerY: number | null,
+  sortFor: (listId: string) => ColumnSort,
+): (DropPreview & { plan: MovePlan }) | null {
   if (!overId) return null;
-  const plan = planCardMove({ cards, activeId, overId, pointerY, midY: cardMidpoint });
+  const plan = planMoveWithColumnSort({ cards, activeId, overId, pointerY, midY: cardMidpoint, sortFor });
   if (!plan) return null;
+  if (sortFor(plan.destListId) !== "manual") return { listId: plan.destListId, index: null, plan };
   const rendered = openCards(cards, plan.destListId).map((card) => card.id);
   return { listId: plan.destListId, index: indicatorIndex(rendered, activeId, plan.index), plan };
 }
@@ -122,6 +152,9 @@ export function BoardView({
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem(`masten-drag-lock:${userId}`) === "1";
   });
+  const [sorts, setSorts] = useState<Record<string, ColumnSort>>(() =>
+    readColumnSorts(typeof window === "undefined" ? null : window.localStorage),
+  );
   const [openCardId, setOpenCardId] = useState<string | null>(initialCardId);
   const [openCard, setOpenCard] = useState<CardDetail | null>(null);
   const revisionSeen = useRef(data.revision);
@@ -186,6 +219,18 @@ export function BoardView({
     window.localStorage.setItem(`masten-drag-lock:${userId}`, next ? "1" : "0");
   }
 
+  const sortFor = useCallback((listId: string): ColumnSort => sorts[listId] ?? "manual", [sorts]);
+
+  function chooseSort(listId: string, sort: ColumnSort) {
+    setSorts((current) => {
+      const next = { ...current };
+      if (sort === "manual") delete next[listId];
+      else next[listId] = sort;
+      writeColumnSorts(window.localStorage, next);
+      return next;
+    });
+  }
+
   function showCard(id: string) {
     setOpenCardId(id);
     setOpenCard((current) => (current?.id === id ? current : null));
@@ -227,14 +272,14 @@ export function BoardView({
         scrollBoard(board, pointer.x);
         scrollColumn(pointer.x, pointer.y);
         const overId = targetUnderPointer(pointer.x, pointer.y);
-        const next = previewFor(cards, activeId, overId, pointer.y);
+        const next = previewFor(cards, activeId, overId, pointer.y, sortFor);
         setPreview((current) => (current?.listId === next?.listId && current?.index === next?.index ? current : next));
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [activeId, cards]);
+  }, [activeId, cards, sortFor]);
 
   function onDragStart(event: DragStartEvent) {
     suppressClick.current = true;
@@ -251,12 +296,13 @@ export function BoardView({
     }, 0);
     if (filtered) return;
     const overId = (pointer && targetUnderPointer(pointer.x, pointer.y)) || (event.over ? String(event.over.id) : "");
-    const plan = planCardMove({
+    const plan = planMoveWithColumnSort({
       cards,
       activeId: activeCardId,
       overId,
       pointerY: pointer?.y ?? null,
       midY: cardMidpoint,
+      sortFor,
     });
     if (!plan || sameOrder(cards, plan.groups)) return;
     const snapshot = cards;
@@ -307,9 +353,11 @@ export function BoardView({
       >
         <div ref={boardRef} data-board-scroll="true" className="flex min-h-0 flex-1 touch-pan-x gap-3 overflow-x-auto overscroll-x-contain px-3 py-3 sm:px-4">
           {data.lists.map((list) => {
-            const columnCards = visible
-              .filter((card) => card.listId === list.id)
-              .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+            const columnSort = sortFor(list.id);
+            const columnCards = sortColumnCards(
+              visible.filter((card) => card.listId === list.id),
+              columnSort,
+            );
             const openCount = cards.filter((card) => card.listId === list.id && !card.archived).length;
             const archivedCount = cards.filter((card) => card.listId === list.id && card.archived).length;
             return (
@@ -317,10 +365,12 @@ export function BoardView({
                 key={list.id}
                 list={list}
                 cards={columnCards}
+                sort={columnSort}
+                onSort={(sort) => chooseSort(list.id, sort)}
                 openCount={openCount}
                 archivedCount={archivedCount}
                 dragEnabled={canEdit && !filtered && !dragLocked}
-                dropIndex={preview?.listId === list.id ? preview.index : null}
+                dropIndex={preview?.listId === list.id ? (preview.index ?? -1) : null}
                 suppressClick={suppressClick}
                 completedListId={data.lists.find((item) => item.name === COMPLETED_LIST_NAME)?.id ?? ""}
                 onOpen={showCard}
@@ -504,6 +554,8 @@ function scrollColumn(pointerX: number, pointerY: number) {
 function Column({
   list,
   cards,
+  sort,
+  onSort,
   openCount,
   archivedCount,
   dragEnabled,
@@ -517,6 +569,8 @@ function Column({
 }: {
   list: BoardData["lists"][number];
   cards: BoardCard[];
+  sort: ColumnSort;
+  onSort: (sort: ColumnSort) => void;
   openCount: number;
   archivedCount: number;
   dragEnabled: boolean;
@@ -530,10 +584,12 @@ function Column({
 }) {
   const { setNodeRef } = useDroppable({ id: `list:${list.id}`, disabled: !dragEnabled, data: { type: "list", listId: list.id } });
   const targeted = dropIndex != null;
+  const sortLabel = columnSortShortLabel(sort);
   return (
     <section
       ref={setNodeRef}
       data-list-id={list.id}
+      data-column-sort={sort}
       className={`flex h-full w-[min(292px,calc(100vw-4.5rem))] shrink-0 flex-col rounded-xl ${targeted ? "bg-[#d9d0c2] ring-2 ring-[#1c2b26]" : "bg-[#e7e1d6]"}`}
     >
       <header className="flex items-start gap-2 px-3 pt-3 pb-2">
@@ -543,15 +599,19 @@ function Column({
             {openCount} {openCount === 1 ? "card" : "cards"}
             {archivedCount ? ` · ${archivedCount} archived` : ""}
           </p>
+          {sortLabel ? <p className="text-xs font-medium leading-snug text-[#1c2b26]">{sortLabel}</p> : null}
         </div>
-        {onAdd ? (
-          <Button variant="ghost" size="icon-sm" aria-label={`Add a card to ${list.name}`} onClick={onAdd}>
-            <Plus />
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center">
+          <ListSortMenu listName={list.name} sort={sort} onSort={onSort} />
+          {onAdd ? (
+            <Button variant="ghost" size="icon-sm" aria-label={`Add a card to ${list.name}`} onClick={onAdd}>
+              <Plus />
+            </Button>
+          ) : null}
+        </div>
       </header>
       <div data-column-scroll="true" className="min-h-16 flex-1 touch-pan-y space-y-2 overflow-y-auto overscroll-y-contain px-2 pb-3">
-        <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={cards.map((card) => card.id)} strategy={sort === "manual" ? verticalListSortingStrategy : holdColumnOrder}>
           {cards.map((card, index) => (
             <Fragment key={card.id}>
               {dropIndex === index ? <DropLine /> : null}
@@ -563,6 +623,44 @@ function Column({
         {cards.length === 0 ? <p className="px-1 py-6 text-center text-sm text-zinc-600">{dragEnabled ? "Nothing here" : "No match"}</p> : null}
       </div>
     </section>
+  );
+}
+
+function ListSortMenu({ listName, sort, onSort }: { listName: string; sort: ColumnSort; onSort: (sort: ColumnSort) => void }) {
+  const active = sort !== "manual";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Sort ${listName}, ${columnSortLabel(sort)}`}
+        className={buttonVariants({
+          variant: "ghost",
+          size: "icon-sm",
+          className: active ? "text-[#1c2b26]" : undefined,
+        })}
+      >
+        <span className="relative">
+          <ArrowUpDown />
+          {active ? <span aria-hidden className="absolute -top-0.5 -right-1 size-1.5 rounded-full bg-[#1c2b26]" /> : null}
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72! min-w-72">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Sort list</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={sort}
+            onValueChange={(value) => {
+              if (isColumnSort(value)) onSort(value);
+            }}
+          >
+            {COLUMN_SORTS.map((option) => (
+              <DropdownMenuRadioItem key={option.id} value={option.id} closeOnClick className="min-h-9 py-2">
+                {option.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
