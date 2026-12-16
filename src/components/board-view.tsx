@@ -27,12 +27,12 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { STOCK_STATUSES, TILE_MATERIALS, statusBucket, statusShort } from "@/data/board-schema";
+import { STOCK_STATUSES, TILE_MATERIALS, kindLabel, statusBucket, statusShort } from "@/data/board-schema";
 import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
 import { applyOrder, indicatorIndex, openCards, orderAgrees, planCardMove, sameOrder, type MovePlan, type OrderGroup } from "@/lib/board-drag";
-import { cardMatchesSearch, type CardSearchFilters } from "@/lib/board-search";
+import { cardMatchesSearch, firstVisibleListId, type CardSearchFilters } from "@/lib/board-search";
 import type { BoardCard, BoardData, CardDetail } from "@/lib/board-types";
-import { urgentLine } from "@/lib/stock";
+import { frontMaterialLines } from "@/lib/stock";
 import { formatShopDate, initials } from "@/lib/format";
 import { samePhoneNumber } from "@/lib/phones";
 
@@ -140,6 +140,10 @@ export function BoardView({
   }, [data.cards]);
   const filtered = filters.q || filters.label || filters.assignee || filters.due || filters.material || filters.archived;
   const visible = useMemo(() => cards.filter((card) => cardMatchesSearch(card, filters, data.today)), [cards, filters, data.today]);
+  const revealListId = useMemo(() => {
+    if (!filters.q.trim()) return null;
+    return firstVisibleListId(data.lists.map((list) => list.id), visible);
+  }, [filters.q, data.lists, visible]);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 400, tolerance: 8 } }),
@@ -197,6 +201,13 @@ export function BoardView({
     url.searchParams.delete("card");
     window.history.replaceState({}, "", `${url.pathname}${url.search}`);
   }
+
+  useEffect(() => {
+    if (!revealListId || !boardRef.current) return;
+    const column = boardRef.current.querySelector(`[data-list-id="${CSS.escape(revealListId)}"]`);
+    if (!(column instanceof HTMLElement)) return;
+    column.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+  }, [revealListId]);
 
   useEffect(() => {
     const onPointerMove = (event: PointerEvent) => {
@@ -677,16 +688,14 @@ function CardFace({
         </div>
       ) : null}
       <ul className="mt-2 grid grid-cols-1 gap-0.5">
-        {TILE_MATERIALS.map((item) => {
-          const line = urgentLine(card.materials, item.kind);
-          if (!line) return null;
-          return (
-            <li key={item.kind} className="flex items-baseline justify-between gap-2 text-[11px] leading-tight">
-              <span className="text-zinc-500">{item.label}</span>
-              <span className={`font-medium ${statusTone(line.stockStatus)}`}>{statusShort(line.stockStatus)}</span>
-            </li>
-          );
-        })}
+        {frontMaterialLines(card.materials).map((line) => (
+          <li key={line.id} className="flex items-baseline justify-between gap-2 text-[11px] leading-tight">
+            <span className="min-w-0 truncate text-zinc-500">
+              {faceKindLabel(line.kind)} <span className="font-medium text-zinc-800">{line.itemCode}</span>
+            </span>
+            <span className={`shrink-0 font-medium ${statusTone(line.stockStatus)}`}>{statusShort(line.stockStatus)}</span>
+          </li>
+        ))}
       </ul>
       <div className="mt-2 flex flex-wrap items-center gap-1">
         {card.dueDate ? (
@@ -744,6 +753,10 @@ function labeledPhoneParts(card: BoardCard): string[] {
   ]
     .filter((entry): entry is [string, string] => Boolean(entry[1]) && !samePhoneNumber(entry[1], card.phone))
     .map(([label, number]) => `${label} ${number}`);
+}
+
+function faceKindLabel(kind: string) {
+  return TILE_MATERIALS.find((item) => item.kind === kind)?.label ?? kindLabel(kind);
 }
 
 function statusTone(status: string) {

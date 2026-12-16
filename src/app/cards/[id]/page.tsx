@@ -10,7 +10,8 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
   await ensureDatabase();
   const { id } = await params;
   const user = await requireUser();
-  const [card, board] = await Promise.all([getCard(id), getBoard()]);
+  const board = await getBoard();
+  const card = await getCard(id, board);
   if (!card) notFound();
   return (
     <AppShell user={user} active="card">

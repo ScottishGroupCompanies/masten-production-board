@@ -40,11 +40,9 @@ export async function vercelWrite(storageKey: string, data: Buffer): Promise<voi
 }
 
 export async function vercelRead(storageKey: string): Promise<{ bytes: Buffer } | null> {
-  const { list } = await import("@vercel/blob");
-  const found = await list({ prefix: storageKey, token: blobToken() });
-  const url = found.blobs.find((blob) => blob.pathname === storageKey)?.url;
-  if (!url) return null;
-  const response = await fetch(url);
+  const stat = await vercelStat(storageKey);
+  if (!stat?.url) return null;
+  const response = await fetch(stat.url);
   if (!response.ok) return null;
   return { bytes: Buffer.from(await response.arrayBuffer()) };
 }

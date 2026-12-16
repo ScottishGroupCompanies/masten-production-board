@@ -18,11 +18,13 @@ export async function POST(request: Request, context: { params: Promise<{ workOr
     const pieceIndex = typeof pieceRaw === "string" && pieceRaw ? Number(pieceRaw) : undefined;
     const named = form.get("filename");
     const filename = safeFilename(typeof named === "string" && named ? named : file.name);
+    const replaceFlag = form.get("replaceOrderPdf");
+    const replaceOrderPdf = replaceFlag === "1" || replaceFlag === "true" || replaceFlag === "on";
     const result = await attachOrder(decodeURIComponent(workOrder), Number.isFinite(pieceIndex) ? pieceIndex : undefined, {
       filename,
       mimeType: file.type || "application/octet-stream",
       bytes: Buffer.from(await file.arrayBuffer()),
-    });
+    }, { replaceOrderPdf });
     return Response.json(result);
   } catch (error) {
     return intakeError(error);

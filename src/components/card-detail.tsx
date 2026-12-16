@@ -38,7 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CUSTOM_FIELD_KIND, MATERIAL_KINDS, STOCK_STATUSES, kindLabel } from "@/data/board-schema";
 import { committedShopDate } from "@/lib/card-dates";
 import { tidyContact } from "@/lib/contact";
-import { unmatchedSavedPhone } from "@/lib/phones";
+import { displayPhoneFields, unmatchedSavedPhone } from "@/lib/phones";
 import { uploadBoardFile } from "@/lib/direct-upload-client";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
@@ -71,6 +71,13 @@ export function CardDetailView({
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [uploading, setUploading] = useState<"pdf" | "photo" | null>(null);
+  const shownPhones = displayPhoneFields({
+    phone: card.phone,
+    cell: card.phoneCell,
+    home: card.phoneHome,
+    work: card.phoneWork,
+    additional: card.additionalContact,
+  });
 
   function act(work: () => Promise<Action>, message = "Saved") {
     startTransition(async () => {
@@ -257,11 +264,11 @@ export function CardDetailView({
             <fieldset disabled={!canEdit} className="grid min-w-0 gap-3 border-0 p-0 sm:grid-cols-2">
             <DarkField name="customer" label="Customer" defaultValue={card.customerName} required className="sm:col-span-2" />
             <div className="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-3">
-              <DarkField name="phoneCell" label="Cell" type="tel" autoComplete="tel" defaultValue={card.phoneCell} />
-              <DarkField name="phoneHome" label="Home" type="tel" autoComplete="tel" defaultValue={card.phoneHome} />
-              <DarkField name="phoneWork" label="Work" type="tel" autoComplete="tel" defaultValue={card.phoneWork} />
+              <DarkField name="phoneCell" label="Cell" type="tel" autoComplete="tel" defaultValue={shownPhones.cell} />
+              <DarkField name="phoneHome" label="Home" type="tel" autoComplete="tel" defaultValue={shownPhones.home} />
+              <DarkField name="phoneWork" label="Work" type="tel" autoComplete="tel" defaultValue={shownPhones.work} />
             </div>
-            {unmatchedSavedPhone(card.phone, { cell: card.phoneCell, home: card.phoneHome, work: card.phoneWork }) ? (
+            {unmatchedSavedPhone(card.phone, shownPhones) ? (
               <p className="text-sm leading-relaxed text-zinc-600 sm:col-span-2">
                 Saved phone {card.phone}. It stays on the card title. Put it in Cell, Home, or Work when you know which one it is.
               </p>
@@ -674,9 +681,8 @@ function OrderDateField({
         defaultValue={savedValue}
         className="h-10 w-full min-w-0 max-w-full border-zinc-300 bg-white text-zinc-900"
         onChange={(event) => {
-          // Arrow keys fire input events while the date is still being edited.
-          // The change event is the picker's commit, or the field leaving a typed value.
-          if (event.nativeEvent.type !== "change") return;
+          // A finished YYYY-MM-DD saves here. An incomplete value is ignored,
+          // so arrow keys do not write a partial date.
           if (event.currentTarget instanceof HTMLInputElement) commit(event.currentTarget);
         }}
         onBlur={(event) => {
@@ -697,11 +703,18 @@ function DarkField({ name, label, defaultValue, required, type = "text", autoCom
 }
 
 function PhoneSummary({ card }: { card: CardDetail }) {
-  const saved = unmatchedSavedPhone(card.phone, { cell: card.phoneCell, home: card.phoneHome, work: card.phoneWork });
+  const shown = displayPhoneFields({
+    phone: card.phone,
+    cell: card.phoneCell,
+    home: card.phoneHome,
+    work: card.phoneWork,
+    additional: card.additionalContact,
+  });
+  const saved = unmatchedSavedPhone(card.phone, shown);
   const numbers = [
-    card.phoneCell ? { label: "Cell", number: card.phoneCell } : null,
-    card.phoneHome ? { label: "Home", number: card.phoneHome } : null,
-    card.phoneWork ? { label: "Work", number: card.phoneWork } : null,
+    shown.cell ? { label: "Cell", number: shown.cell } : null,
+    shown.home ? { label: "Home", number: shown.home } : null,
+    shown.work ? { label: "Work", number: shown.work } : null,
     saved ? { label: "Phone", number: saved } : null,
   ].filter((item): item is { label: string; number: string } => Boolean(item));
   if (!numbers.length && !card.email) return null;

@@ -63,7 +63,8 @@ export type EmptyColumnCleanup = { removed: string[]; kept: KeptColumn[] };
  * archived card, is left alone and named in the log. Cards and material rows
  * are not deleted.
  */
-export async function removeEmptyRetiredColumns(): Promise<EmptyColumnCleanup> {
+export async function removeEmptyRetiredColumns(options?: { logKept?: boolean }): Promise<EmptyColumnCleanup> {
+  const logKept = options?.logKept !== false;
   const lists = await all<{ id: string; name: string }>("select id, name from lists");
   const retired = lists.filter((list) => isRetiredEmptyColumn(list.name));
   if (!retired.length) return { removed: [], kept: [] };
@@ -95,8 +96,10 @@ export async function removeEmptyRetiredColumns(): Promise<EmptyColumnCleanup> {
     else removed.push(list.name);
   }
   if (removed.length) console.log(`Removed empty columns: ${removed.join(", ")}`);
-  for (const column of kept) {
-    console.log(`Left column "${column.name}" in place because it has ${column.cards} card(s).`);
+  if (logKept) {
+    for (const column of kept) {
+      console.log(`Left column "${column.name}" in place because it has ${column.cards} card(s).`);
+    }
   }
   return { removed, kept };
 }

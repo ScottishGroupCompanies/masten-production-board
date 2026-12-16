@@ -15,6 +15,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     mimeType: file.mime_type,
     download,
   });
+  if (located.kind === "missing") return Response.json({ error: "Not found" }, { status: 404 });
   if (located.kind === "redirect") {
     return new Response(null, {
       status: 302,

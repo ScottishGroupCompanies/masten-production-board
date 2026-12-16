@@ -144,12 +144,12 @@ describe("database cold start", { concurrency: 1 }, () => {
 
     queries.length = 0;
     await ensureDatabase();
-    assert.equal(queries.length, 0);
+    assert.deepEqual(queries, ["select id, name from lists"]);
 
     queries.length = 0;
     resetDatabaseStartupForTests();
     await ensureDatabase();
-    assert.deepEqual(queries, [MARKER_SQL]);
+    assert.deepEqual(queries, [MARKER_SQL, "select id, name from lists"]);
     assert.equal(Number((await get<{ position: number }>("select position from lists where name = ?", ["Templates"]))?.position), 999);
     assert.equal((await get<{ name: string }>("select name from lists where id = ?", ["list-jersey"]))?.name, "Jersey Reduce");
     assert.equal((await get<{ kind: string }>("select kind from material_lines where id = ?", ["line-alias"]))?.kind, "Fillets");
@@ -172,7 +172,7 @@ describe("database cold start", { concurrency: 1 }, () => {
     queries.length = 0;
     resetDatabaseStartupForTests();
     await ensureDatabase();
-    assert.deepEqual(queries, [MARKER_SQL]);
+    assert.deepEqual(queries, [MARKER_SQL, "select id, name from lists"]);
 
     await run(
       "insert into lists (id, name, position, kind) values (?, ?, ?, ?)",
@@ -214,7 +214,7 @@ describe("database cold start", { concurrency: 1 }, () => {
     queries.length = 0;
     resetDatabaseStartupForTests();
     await ensureDatabase();
-    assert.deepEqual(queries, [MARKER_SQL]);
+    assert.deepEqual(queries, [MARKER_SQL, "select id, name from lists"]);
     assert.equal((await get<{ name: string }>("select name from lists where id = ?", ["list-jersey"]))?.name, "Jersey Reduce");
   });
 
@@ -302,9 +302,19 @@ describe("database cold start", { concurrency: 1 }, () => {
     queries.length = 0;
     resetDatabaseStartupForTests();
     await ensureDatabase();
-    assert.deepEqual(queries, [MARKER_SQL]);
+    assert.deepEqual(queries, [MARKER_SQL, "select id, name from lists"]);
     assert.equal((await get<{ name: string }>("select name from lists where id = ?", ["retired-kept"]))?.name, "On Order Sheet");
     assert.equal(await get("select id from lists where name = ?", ["Verify Mat Before Ordering"]), undefined);
     assert.equal(await get("select id from lists where name = ?", ["On Spreadsheet"]), undefined);
+
+    await run("insert into lists (id, name, position, kind) values (?, ?, ?, ?)", ["retired-restored", "Verify Mat Before Ordering", 4, "production"]);
+    await run("insert into lists (id, name, position, kind) values (?, ?, ?, ?)", ["retired-restored-sheet", "On Spreadsheet", 5, "production"]);
+    resetDatabaseStartupForTests();
+    await ensureDatabase();
+    assert.equal(await get("select id from lists where id = ?", ["retired-restored"]), undefined);
+    assert.equal(await get("select id from lists where id = ?", ["retired-restored-sheet"]), undefined);
+    assert.equal((await get<{ name: string }>("select name from lists where id = ?", ["retired-kept"]))?.name, "On Order Sheet");
+    assert.equal((await get<{ list_id: string }>("select list_id from cards where id = ?", ["card-kept-order"]))?.list_id, "retired-kept");
+    assert.equal((await get<{ item_code: string }>("select item_code from material_lines where id = ?", ["line-kept-mat"]))?.item_code, "LJ-510");
   });
 });

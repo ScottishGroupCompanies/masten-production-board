@@ -6,16 +6,20 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { changeMaterialStatus, toggleOrdered } from "@/app/actions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { statusBucket } from "@/data/board-schema";
 import type { OrderLine } from "@/lib/board-types";
 import { formatShopDate, formatStamp } from "@/lib/format";
+import { materialCodeMatches } from "@/lib/board-search";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
 export function ToOrderView({ lines, canEdit }: { lines: OrderLine[]; canEdit: boolean }) {
   const [showOrdered, setShowOrdered] = useState(false);
+  const [query, setQuery] = useState("");
   const visible = lines.filter((line) => statusBucket(line.stockStatus) === (showOrdered ? "on_order" : "to_order"));
-  const groups = useMemo(() => groupLines(visible), [visible]);
+  const matched = useMemo(() => filterOrderLines(visible, query), [visible, query]);
+  const groups = useMemo(() => groupLines(matched), [matched]);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-6xl p-4">
@@ -36,9 +40,20 @@ export function ToOrderView({ lines, canEdit }: { lines: OrderLine[]; canEdit: b
             </Button>
           </div>
         </div>
+        <div className="relative mt-4 max-w-xl">
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Material code or customer"
+            aria-label="Search materials or customers"
+            className="h-11 min-h-11"
+          />
+        </div>
         {groups.length === 0 ? (
           <p className="mt-10 rounded-xl border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-            {showOrdered
+            {query.trim()
+              ? "No material or customer on this list matches that search."
+              : showOrdered
               ? "Nothing is marked Order Placed on an open job."
               : "Nothing to order. Open jobs are in stock, here, or already on a vendor order. Glass, foam, and discontinued mats stay off this list."}
           </p>
@@ -194,6 +209,12 @@ function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedV
         )}
     </div>
   );
+}
+
+function filterOrderLines(lines: OrderLine[], query: string): OrderLine[] {
+  const text = query.trim().toLowerCase();
+  if (!text) return lines;
+  return lines.filter((line) => line.customerName.toLowerCase().includes(text) || materialCodeMatches(line.itemCode, query));
 }
 
 function groupLines(lines: OrderLine[]) {

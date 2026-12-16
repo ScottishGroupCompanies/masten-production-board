@@ -37,6 +37,8 @@ export type BoardCard = {
   labels: LabelView[];
   assignees: PersonView[];
   materials: MaterialView[];
+  /** Art description, shared mats, and other card text. Used when a code was never stored as a material row. */
+  searchText?: string;
   coverAttachmentId: string | null;
   hasPdf: boolean;
   /** True when the card was brought in from Trello and has not been claimed by live intake. */

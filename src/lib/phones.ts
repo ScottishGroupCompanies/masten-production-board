@@ -82,6 +82,57 @@ export function resolveStoredPhones(
   return { phone, cell, home, work };
 }
 
+function labelsIn(text: string): (keyof PhoneFields)[] {
+  const found = new Set<keyof PhoneFields>();
+  for (const match of text.toLowerCase().matchAll(/\b(cell|mobile|cellphone|home|work|office|business)\b/g)) {
+    const kind = phoneKindFromLabel(match[1] ?? "");
+    if (kind) found.add(kind);
+  }
+  return [...found];
+}
+
+/**
+ * Which labeled field an explicit note assigns to this number.
+ * A bare number, or two different labels, is not assigned.
+ */
+export function explicitPhoneKind(additional: string, phone: string): keyof PhoneFields | null {
+  const chunks = additional.split(/[\n,;|]+/).map((part) => part.trim()).filter(Boolean);
+  const fromNumber = new Set<keyof PhoneFields>();
+  let sawNumber = false;
+  for (const chunk of chunks) {
+    if (!samePhoneNumber(chunk, phone)) continue;
+    sawNumber = true;
+    const kinds = labelsIn(chunk);
+    if (kinds.length !== 1) return null;
+    fromNumber.add(kinds[0]);
+  }
+  if (fromNumber.size === 1) return [...fromNumber][0];
+  if (fromNumber.size > 1 || sawNumber) return null;
+  const words = additional.toLowerCase().replace(/[^a-z]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const kinds = words.flatMap((word) => {
+    const kind = phoneKindFromLabel(word);
+    return kind ? [kind] : [];
+  });
+  const other = words.filter((word) => !phoneKindFromLabel(word) && word !== "phone");
+  if (other.length) return null;
+  const unique = new Set(kinds);
+  return unique.size === 1 ? [...unique][0] : null;
+}
+
+/**
+ * Read-time Cell, Home, and Work. Fills an empty field only when the note
+ * names that field for the old title number. Does not write the database.
+ */
+export function displayPhoneFields(input: PhoneWrite & { additional?: string }): PhoneFields {
+  const fields: PhoneFields = { cell: input.cell, home: input.home, work: input.work };
+  const saved = unmatchedSavedPhone(input.phone, fields);
+  if (!saved) return fields;
+  const kind = explicitPhoneKind(input.additional ?? "", saved);
+  if (!kind || fields[kind].trim()) return fields;
+  return { ...fields, [kind]: saved };
+}
+
 /** Legacy title number that is not already stored as Cell, Home, or Work. */
 export function unmatchedSavedPhone(phone: string, labeled: PhoneFields): string {
   const value = phone.trim();

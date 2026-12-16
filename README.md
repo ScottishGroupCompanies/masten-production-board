@@ -84,6 +84,8 @@ Copy `.env.example` to `.env.local` for local overrides. Do not commit `.env.loc
 
 ## Deploy on Vercel
 
+Vercel is no longer the live host. `board.mastenonline.com` is the Cloudflare Worker `masten-production-board`. Do not deploy this app to Vercel. The notes below describe the database and storage the Worker still uses.
+
 The board starts empty of cards. Migration creates the 16 lists, 50 labels, and 15 custom fields. It copies `BOARD_FULL_ACCESS_EMAILS` and `BOARD_VIEW_ONLY_EMAILS` into the users table when those addresses are not already there, and it does not print the addresses. It does not insert cards. It does delete cards that are still in the six retired lists above, and only those cards. It also deletes On Order Sheet, Verify Mat Before Ordering, and On Spreadsheet when those columns are empty. A card in one of those three columns is not deleted. On a database that already has a list named New Work Orders, that row is renamed to Verified Orders. The list id and position are not changed, so every card in the column stays there. If a Verified Orders row was also created, its cards are moved onto the original list and the extra row is removed. Running the migration again does nothing to that column once the stored name is Verified Orders. People already in `users` stay. Old password hashes stay in the table and are not used.
 
 1. Create a Cloudflare D1 database (dashboard, or `npx wrangler d1 create masten-production`). Copy the account id and the database UUID.
@@ -125,7 +127,7 @@ npm run db:migrate
 
 `npm run db:migrate` prints list, label, field, user, and card counts, and the names of any retired lists it deleted. A new production database should report `cards 0`. Run it with the D1 variables set if you want the column cleanup before the next deploy. The same cleanup runs during that migration, so a normal Vercel deploy does it with the project’s D1 credentials. No other lists or cards are touched. The New Work Orders rename is part of that migration (`instrumentation.ts` calls `ensureDatabase`, and `npm run db:migrate` calls it too). It is one update of `lists.name` on the existing row. Cards keep their `list_id`. After the migration is recorded for the current version and allowlist, another boot does not run it again.
 
-SQLite on the local disk does not persist on Vercel. D1 speaks the same SQL over HTTPS. When `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` are all set, new uploads go to that R2 bucket. Reads try R2 first, then Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set, then `data/uploads`. A file that already lives in Blob keeps the same storage key and still downloads. Deleting a card removes the object from R2 when R2 is configured and from Blob when the Blob token is set. A missing token for the other store does not fail the delete.
+SQLite on the local disk does not persist on a Worker. D1 speaks the same SQL over HTTPS. When `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` are all set, new uploads go to that R2 bucket. Reads try R2 first. If the object is missing and `BLOB_READ_WRITE_TOKEN` is set, the attachment route redirects to the public Blob URL. If the token is unset, that request is a 404. The Worker does not copy files between stores. Deleting a card removes the object from R2 when R2 is configured and from Blob when the Blob token is set. A missing token for the other store does not fail the delete.
 
 If those four R2 variables are unset, behavior is unchanged: production stores files in Vercel Blob, and a local run writes `data/uploads` (and Blob too, when the token is set). Reads try the local file first, then Blob. Setting only some of the R2 variables is an error.
 
@@ -151,6 +153,64 @@ Leave the bucket private. `R2_PUBLIC_URL` is optional. When it is unset, a signe
 
 Do not run `npm run db:seed:demo` against the production database.
 
+## Deploy on Cloudflare Workers
+
+The live site is `https://board.mastenonline.com`. The Worker name is `masten-production-board`. `wrangler.jsonc` binds that custom domain. The config does not set `workers_dev` to false, so the existing `workers.dev` hostname stays. A deploy that omits the custom-domain route can drop `board.mastenonline.com`. Do not remove it.
+
+`npm run build` is still `next build`. The Cloudflare scripts package the Worker with `@opennextjs/cloudflare`.
+
+```bash
+npm install
+npm run deploy:cf
+```
+
+`deploy:cf` is `opennextjs-cloudflare build && opennextjs-cloudflare deploy -- --keep-vars`. `--keep-vars` keeps variables and secrets already stored on the Worker. Put new secrets in the Cloudflare dashboard or with `npx wrangler secret put NAME`. Do not commit them. `npm run preview:cf` builds and opens a local Worker preview. `npm run build:cf` only builds.
+
+Sign in to Wrangler as an account that can deploy Worker `masten-production-board` (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN`). The account id on the live Worker is `b23259320ec1fdedc1c2b093886564a6`.
+
+Clerk stays in `src/proxy.ts`. `@opennextjs/cloudflare` bundles that Next.js 16 proxy as Worker middleware. Do not add `src/middleware.ts`. Next.js 16 fails the build when both files exist.
+
+The Worker does not use a D1 or R2 binding. It calls the D1 HTTP API (`CLOUDFLARE_D1_*`) and the R2 S3 API (`R2_*`). This deploy does not copy objects and does not change production rows.
+
+`npm run build` and `npm run build:cf` do not need production secrets. Pages are dynamic, and this app reads env with `process.env[name]`. OpenNext copies the Worker env onto `process.env` before the proxy runs.
+
+Runtime variables, same names as before:
+
+| Variable | Required |
+| --- | --- |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Yes, for sign-in |
+| `CLERK_SECRET_KEY` | Yes, for sign-in |
+| `CLOUDFLARE_ACCOUNT_ID` | Yes, with the two D1 variables |
+| `CLOUDFLARE_D1_DATABASE_ID` | Yes |
+| `CLOUDFLARE_D1_API_TOKEN` | Yes. D1 Edit |
+| `R2_ACCOUNT_ID` | Yes, with the other three R2 variables |
+| `R2_ACCESS_KEY_ID` | Yes |
+| `R2_SECRET_ACCESS_KEY` | Yes |
+| `R2_BUCKET_NAME` | Yes |
+| `R2_PUBLIC_URL` | Optional |
+| `BLOB_READ_WRITE_TOKEN` | Not required, and not a substitute for the file move below |
+| `INTAKE_API_KEY` | Yes |
+| `BOARD_FULL_ACCESS_EMAILS` | Optional |
+| `BOARD_VIEW_ONLY_EMAILS` | Optional |
+
+Local Worker preview reads Next env files. Create a gitignored `.dev.vars` with `NEXTJS_ENV=development` so preview loads `.env.local`.
+
+### Files that are still in Vercel Blob
+
+About 3,216 attachment rows (about 2,981 images and 235 PDFs) point at objects that are in Vercel Blob and not in R2. The live Worker has no `BLOB_READ_WRITE_TOKEN`. Those requests 404 until the bytes are in R2 under the same key the row already stores (`attachments.storage_key`). The board does not copy them during deploy.
+
+Move, from a machine that has the Blob token and the four R2 variables. Do not delete the Blob objects until each R2 read succeeds. Do not change the attachment rows.
+
+1. List the Blob store (`vercel blob list`, or the Blob API `list` with `BLOB_READ_WRITE_TOKEN`).
+2. For each object, the pathname is the storage key (uploads were stored with no random suffix).
+3. Download that object and `PutObject` it into the R2 bucket at that same key. Content-Type should stay the file's type.
+4. `HeadObject` the R2 key. Leave the Blob object in place until that head succeeds.
+5. Repeat until every `attachments.storage_key` is in the bucket. Keys that are already in R2 can be skipped.
+
+After that copy, `/api/attachments/:id` redirects to R2 and the Worker does not need Vercel to stay up. Setting `BLOB_READ_WRITE_TOKEN` on the Worker would only redirect the browser at the public Blob URL, which still depends on Vercel Blob.
+
+Also add `https://board.mastenonline.com` to the R2 bucket CORS origins so the browser can PUT new uploads.
+
 ## Intake API
 
 Every call needs `Authorization: Bearer $INTAKE_API_KEY` or `X-API-Key`. Automated changes are logged as **Masten Orders bot**.
@@ -159,7 +219,7 @@ New cards land in **Verified Orders** unless `list` is set. Sending `list` as `N
 
 Stock statuses are the single list in `STOCK_STATUSES` (`src/data/board-schema.ts`): In Stock, To Order, Pending, Order Placed, Here, Discontinued – not in stock, needs attention, plus the shop steps (On Order Sheet, On Spreadsheet, Order After Stretch, Mill Moulding, Backorder, Here & Joined, Here (Customer), Here (Metal Frame), Here Needs Join, Here Cut & Join, In-Stock Chop & Join, Readymade, Customer, Shared, Cut & Join, Joined, Stretched, Done, Reserved, DISC Here & Needs Joined, DISC In-Stock Cut & Join). Old labels still parse: `to_order`, `on_order`, `pending`, `Order Placed`, `VERIFY`, `B.O. / O.S.`, and the other spellings in `STATUS_ALIASES`. A material can also send `shopStatus` instead of `stockStatus`. A fillet is a material row of kind `fillet`. Payloads may still send fillets separately as `fillets` (a code, or a list of codes or `{ itemCode, stockStatus }` objects, on the order or on a piece). Those become Fillet rows. A `Fillet(s)` custom field is folded in the same way. `POST /api/intake/stock-check` still matches `filletsInStock` against those rows. If a frame status is omitted, it becomes To Order. If glass or foam status is omitted, it becomes In Stock. Mats and fillets stay Pending until a status or a stock check sets them.
 
-`email` is stored on its own and shown as a mailto link. Customer phones are Cell, Home, and Work (`phoneCell`, `phoneHome`, `phoneWork`). A `phones` array of `{ "label": "Cell"|"Home"|"Work", "number": "..." }` is the same thing: each number is stored on the field matching the Lifesaver label. Sending one of those fields updates only that field. `phone` is still the single number on the card title. Omit `phone` and the title number stays as it is; a new card with no `phone` uses Cell, then Home, then Work, for that one title number. Older cards keep the number they already have in `phone`, and the card shows it until it is also saved as Cell, Home, or Work. A phone number in `additionalContact` that matches any of those stored numbers is dropped. `dimensions` fills the dimensions field (the same value as `size`). If both are omitted, the first size in the art description is used, such as `16x20`.
+`email` is stored on its own and shown as a mailto link. Customer phones are Cell, Home, and Work (`phoneCell`, `phoneHome`, `phoneWork`). A `phones` array of `{ "label": "Cell"|"Home"|"Work", "number": "..." }` is the same thing: each number is stored on the field matching the Lifesaver label. Sending one of those fields updates only that field. `phone` is still the single number on the card title. Omit `phone` and the title number stays as it is; a new card with no `phone` uses Cell, then Home, then Work, for that one title number. Older cards keep the number they already have in `phone`. The card shows that number in Cell, Home, or Work only when `additionalContact` names that one field. A bare number stays on the title and is not guessed into a field. Nothing is written until someone saves the card. A phone number in `additionalContact` that matches any of those stored numbers is dropped. `dimensions` fills the dimensions field (the same value as `size`). If both are omitted, the first size in the art description is used, such as `16x20`.
 
 Sending the same `invoiceNumber` on different work orders creates one card per work order (and per piece, when a work order has several pieces) and links them under Connected Orders. The response includes `linkedOrders`. Those links are loaded from the shared invoice number, so a later work order on that invoice shows up on the cards that were already there. Each card's `(N/M)` is rewritten to that work order's place among the invoice's work orders.
 
@@ -206,15 +266,30 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/orders/12345/attachments \
 
 Sending the same filename again replaces that file. It does not change the customer, materials, list, or any other card field. `pieceIndex` is required only when the work order has more than one piece.
 
+A new Lifesaver revision should update the existing card and replace the order PDF without deleting photos. The scheduled check is separate from this app. It should call, in order:
+
+1. `POST /api/intake/orders` with the same `workOrderNumber`. That updates the existing card and does not move it unless `forceList` is true. It does not delete attachments.
+2. `POST /api/intake/orders/{workOrder}/attachments` with the newest PDF and form field `replaceOrderPdf=1`. That stores the new PDF, deletes older PDF rows on that card, and leaves image rows and their files in place.
+
+```bash
+curl -s -X POST http://127.0.0.1:4471/api/intake/orders/12345/attachments \
+  -H "Authorization: Bearer dev-masten-intake-key" \
+  -F "file=@./21099.pdf;type=application/pdf" \
+  -F "filename=21099.pdf" \
+  -F "replaceOrderPdf=1"
+```
+
+`replaceOrderPdf` accepts `1`, `true`, or `on`. Without it, a different PDF filename is added beside the old one. Photos are not removed in either case.
+
 These two production cards already have their order PDFs. The same request attaches or replaces the PDF on an existing card (set `INTAKE_API_KEY` to the production key):
 
 ```bash
-curl -s -X POST "https://masten-production-board.vercel.app/api/intake/orders/26522/attachments" \
+curl -s -X POST "https://board.mastenonline.com/api/intake/orders/26522/attachments" \
   -H "Authorization: Bearer $INTAKE_API_KEY" \
   -F "file=@./20242.pdf;type=application/pdf" \
   -F "filename=20242.pdf"
 
-curl -s -X POST "https://masten-production-board.vercel.app/api/intake/orders/26523/attachments" \
+curl -s -X POST "https://board.mastenonline.com/api/intake/orders/26523/attachments" \
   -H "Authorization: Bearer $INTAKE_API_KEY" \
   -F "file=@./20243.pdf;type=application/pdf" \
   -F "filename=20243.pdf"

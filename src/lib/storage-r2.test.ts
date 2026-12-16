@@ -199,8 +199,16 @@ describe("R2 storage driver", { concurrency: 1 }, () => {
       mimeType: "application/pdf",
       download: false,
     });
-    assert.equal(opened.kind, "bytes");
-    if (opened.kind === "bytes") assert.equal(opened.bytes.toString(), "%PDF-1.4 legacy");
+    assert.deepEqual(opened, {
+      kind: "redirect",
+      url: "https://abc123.public.blob.vercel-storage.com/cards/legacy/order.pdf",
+    });
+    const missing = await locateAttachment("cards/legacy/absent.pdf", {
+      filename: "absent.pdf",
+      mimeType: "application/pdf",
+      download: false,
+    });
+    assert.deepEqual(missing, { kind: "missing" });
   });
 
   test("redirects an R2 download to a presigned GET when R2_PUBLIC_URL is unset", async () => {
