@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, ExternalLink, MoreHorizontal, Upload } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   archiveCard,
@@ -41,6 +41,7 @@ import { tidyContact } from "@/lib/contact";
 import { displayPhoneFields, unmatchedSavedPhone } from "@/lib/phones";
 import { uploadBoardFile } from "@/lib/direct-upload-client";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
+import { boardCardHref, cardBackLink } from "@/lib/card-navigation";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
 
 type Action = { ok: boolean; error?: string };
@@ -51,16 +52,39 @@ function enqueueDateSave(work: () => Promise<void>) {
   dateSaves = dateSaves.then(work).catch(() => undefined);
 }
 
+const backControlClass =
+  "inline-flex shrink-0 items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-sm font-medium text-zinc-900 shadow-sm ring-1 ring-zinc-300 hover:bg-zinc-50";
+
+export function CardBackButton({ onBack }: { onBack?: () => void }) {
+  if (onBack) {
+    return (
+      <button type="button" onClick={onBack} className={backControlClass}>
+        <ArrowLeft className="size-4" aria-hidden />
+        Back to board
+      </button>
+    );
+  }
+  const link = cardBackLink();
+  return (
+    <Link href={link.href} replace={link.replace} className={backControlClass}>
+      <ArrowLeft className="size-4" aria-hidden />
+      Back to board
+    </Link>
+  );
+}
+
 export function CardDetailView({
   card,
   board,
   canEdit,
   onOpenCard,
+  onBackToBoard,
 }: {
   card: CardDetail;
   board: BoardData;
   canEdit: boolean;
   onOpenCard?: (id: string) => void;
+  onBackToBoard?: () => void;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -164,24 +188,27 @@ export function CardDetailView({
   return (
     <div className="h-full overflow-y-auto bg-[#f6f3ec] text-zinc-900">
       <div className={`relative flex items-center justify-center bg-[#e4e6e9] ${cover ? "h-72 sm:h-96" : "h-16"}`}>
-        <label className="absolute top-4 left-4 z-10">
-          <span className="sr-only">{canEdit ? "Move to list" : "List"}</span>
-          <select
-            aria-label="List"
-            disabled={!canEdit}
-            value={card.listId}
-            onChange={(event) => {
-              if (!canEdit) return;
-              const list = board.lists.find((item) => item.id === event.target.value);
-              if (list && list.id !== card.listId) act(() => moveCardTo(card.id, list.name), `Moved to ${list.name}`);
-            }}
-            className="max-w-[calc(100%-3.5rem)] appearance-none rounded-md border border-zinc-300 bg-white px-3 py-1.5 pr-8 text-sm font-medium text-zinc-900 shadow-sm sm:max-w-[240px]"
-          >
-            {board.lists.map((list) => (
-              <option key={list.id} value={list.id}>{list.name}</option>
-            ))}
-          </select>
-        </label>
+        <div className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-3.5rem)] items-center gap-2">
+          <CardBackButton onBack={onBackToBoard} />
+          <label className="min-w-0">
+            <span className="sr-only">{canEdit ? "Move to list" : "List"}</span>
+            <select
+              aria-label="List"
+              disabled={!canEdit}
+              value={card.listId}
+              onChange={(event) => {
+                if (!canEdit) return;
+                const list = board.lists.find((item) => item.id === event.target.value);
+                if (list && list.id !== card.listId) act(() => moveCardTo(card.id, list.name), `Moved to ${list.name}`);
+              }}
+              className="w-full min-w-0 max-w-[9.5rem] appearance-none rounded-md border border-zinc-300 bg-white px-3 py-1.5 pr-8 text-sm font-medium text-zinc-900 shadow-sm sm:max-w-[220px]"
+            >
+              {board.lists.map((list) => (
+                <option key={list.id} value={list.id}>{list.name}</option>
+              ))}
+            </select>
+          </label>
+        </div>
         {cover ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={`/api/attachments/${cover.id}`} alt="" className="h-full max-w-full object-contain" />
@@ -884,7 +911,11 @@ function CardLink({ id, onOpenCard, children }: { id: string; onOpenCard?: (id: 
       </button>
     );
   }
-  return <Link href={`/cards/${id}`} className="text-sm text-sky-800 underline">{children}</Link>;
+  return (
+    <Link href={boardCardHref(id)} replace className="text-sm text-sky-800 underline">
+      {children}
+    </Link>
+  );
 }
 
 function LabelPicker({
