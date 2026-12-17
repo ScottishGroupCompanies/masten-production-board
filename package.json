@@ -11,7 +11,7 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "start": "next start -p 4471 -H 0.0.0.0",
     "lint": "eslint",
-    "test": "tsx --test src/lib/d1.test.ts src/lib/pdf.test.ts src/lib/users.test.ts src/lib/stock.test.ts src/lib/invoice-numbering.test.ts src/lib/mat-in-use.test.ts src/lib/order-list.test.ts src/lib/board-search.test.ts src/lib/search-rank.test.ts src/lib/column-sort.test.ts src/lib/intake-lookup.integration.test.ts src/lib/history-map.test.ts src/lib/client-directory.test.ts src/lib/history-import.test.ts src/lib/lifesaver-sync.test.ts src/lib/attachment-policy.test.ts src/lib/upload-grant.test.ts src/lib/direct-upload-client.test.ts src/lib/storage-direct.test.ts src/lib/storage-r2.test.ts src/lib/seed.test.ts src/lib/card-dates.test.ts src/lib/phones.test.ts src/lib/order-pdf.test.ts",
+    "test": "tsx --test src/lib/d1.test.ts src/lib/pdf.test.ts src/lib/users.test.ts src/lib/stock.test.ts src/lib/invoice-numbering.test.ts src/lib/mat-in-use.test.ts src/lib/order-list.test.ts src/lib/board-search.test.ts src/lib/card-navigation.test.ts src/lib/search-rank.test.ts src/lib/column-sort.test.ts src/lib/intake-lookup.integration.test.ts src/lib/history-map.test.ts src/lib/client-directory.test.ts src/lib/history-import.test.ts src/lib/lifesaver-sync.test.ts src/lib/attachment-policy.test.ts src/lib/upload-grant.test.ts src/lib/direct-upload-client.test.ts src/lib/storage-direct.test.ts src/lib/storage-r2.test.ts src/lib/seed.test.ts src/lib/card-dates.test.ts src/lib/phones.test.ts src/lib/order-pdf.test.ts",
     "db:reset": "tsx scripts/reset-db.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed:demo": "tsx scripts/seed-demo.ts",

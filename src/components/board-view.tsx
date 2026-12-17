@@ -21,7 +21,8 @@ import { SortableContext, useSortable, verticalListSortingStrategy, type Sorting
 import { Archive, ArrowUpDown, FileText, Lock, LockOpen, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { archiveCard, createCard, loadCard, moveCardTo, saveOrder } from "@/app/actions";
-import { CardDetailView } from "@/components/card-detail";
+import { CardBackButton, CardDetailView } from "@/components/card-detail";
+import { useBoardCardHistory } from "@/components/use-board-card-history";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -158,6 +159,8 @@ export function BoardView({
   );
   const [openCardId, setOpenCardId] = useState<string | null>(initialCardId);
   const [openCard, setOpenCard] = useState<CardDetail | null>(null);
+  const [cardMissing, setCardMissing] = useState(false);
+  const returnToHistory = useBoardCardHistory(openCardId, setOpenCardId, setOpenCard);
   const revisionSeen = useRef(data.revision);
   const boardRef = useRef<HTMLDivElement>(null);
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
@@ -188,7 +191,9 @@ export function BoardView({
     if (!openCardId) return;
     let cancel = false;
     void loadCard(openCardId).then((card) => {
-      if (!cancel) setOpenCard(card);
+      if (cancel) return;
+      setOpenCard(card);
+      setCardMissing(!card);
     });
     return () => {
       cancel = true;
@@ -233,19 +238,14 @@ export function BoardView({
   }
 
   function showCard(id: string) {
+    setCardMissing(false);
     setOpenCardId(id);
     setOpenCard((current) => (current?.id === id ? current : null));
-    const url = new URL(window.location.href);
-    url.searchParams.set("card", id);
-    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
   }
 
-  function closeCard() {
-    setOpenCardId(null);
-    setOpenCard(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("card");
-    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+  function returnToBoard() {
+    setCardMissing(false);
+    returnToHistory();
   }
 
   useEffect(() => {
@@ -417,14 +417,17 @@ export function BoardView({
         </DragOverlay>
       </DndContext>
       {pending ? <p className="sr-only">Saving</p> : null}
-      <Dialog open={Boolean(openCardId)} onOpenChange={(open) => { if (!open) closeCard(); }}>
+      <Dialog open={Boolean(openCardId)} onOpenChange={(open) => { if (!open) returnToBoard(); }}>
         <DialogContent className="top-2 flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100%-0.75rem)] max-w-5xl translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
           {openCard ? (
             <div className="min-h-0 flex-1 overflow-hidden">
-              <CardDetailView card={openCard} board={data} canEdit={canEdit} onOpenCard={showCard} />
+              <CardDetailView card={openCard} board={data} canEdit={canEdit} onOpenCard={showCard} onBackToBoard={returnToBoard} />
             </div>
           ) : (
-            <p className="p-6 text-sm text-muted-foreground">Loading card…</p>
+            <div className="p-6">
+              <CardBackButton onBack={returnToBoard} />
+              <p className="mt-4 text-sm text-muted-foreground">{cardMissing ? "That card isn’t on the board." : "Loading card…"}</p>
+            </div>
           )}
         </DialogContent>
       </Dialog>

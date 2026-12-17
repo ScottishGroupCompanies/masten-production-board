@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { BoardClient } from "@/components/board-client";
 import { canEditBoard } from "@/lib/access";
@@ -11,7 +12,9 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const [data, params] = await Promise.all([getBoard(), searchParams]);
   return (
     <AppShell user={user} active="board">
-      <BoardClient data={data} userId={user.id} canEdit={canEditBoard(user.role)} initialCardId={params.card ?? null} />
+      <Suspense fallback={null}>
+        <BoardClient data={data} userId={user.id} canEdit={canEditBoard(user.role)} initialCardId={params.card ?? null} />
+      </Suspense>
     </AppShell>
   );
 }

@@ -11,6 +11,7 @@ import { statusBucket } from "@/data/board-schema";
 import type { OrderLine } from "@/lib/board-types";
 import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
+import { boardCardHref } from "@/lib/card-navigation";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
@@ -105,7 +106,7 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
         <div className="min-w-0">
           <p className="font-medium">{line.itemCode}</p>
           <p className="text-zinc-600">{line.kindLabel} · order {line.orderSize}</p>
-          <Link href={`/cards/${line.cardId}`} className="underline">{line.customerName}</Link>
+          <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
           <p className="leading-snug text-zinc-600">
             {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
@@ -130,7 +131,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
       <td className="px-4 py-3">{line.kindLabel}</td>
       <td className="px-4 py-3 font-medium">{line.orderSize}</td>
       <td className="px-4 py-3">
-        <Link href={`/cards/${line.cardId}`} className="underline">{line.customerName}</Link>
+        <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
         <div className="text-sm leading-snug text-zinc-600">
           {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}

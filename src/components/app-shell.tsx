@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AccountButton } from "@/components/account-button";
+import { BoardHomeLink } from "@/components/board-home-link";
 import { ClearLoadError } from "@/components/clear-load-error";
 import { MastenWordmark } from "@/components/masten-wordmark";
 import { canOpenUsers, roleLabel } from "@/lib/access";
@@ -32,14 +33,17 @@ export function AppShell({
     <div className="flex h-dvh flex-col">
       <ClearLoadError />
       <header className="flex shrink-0 items-center gap-2 border-b bg-[#f8f5ef] px-3 py-2 text-zinc-900 sm:gap-x-3 sm:px-4 sm:py-2.5">
-        <Link href="/" className="flex shrink-0 items-center gap-3" aria-label="Masten production board">
+        <BoardHomeLink className="flex shrink-0 items-center gap-3" ariaLabel="Masten production board">
           <MastenWordmark priority />
           <span className="hidden text-sm font-medium leading-tight text-zinc-700 md:block">Production board</span>
-        </Link>
+        </BoardHomeLink>
         <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto sm:ml-1">
-          <NavLink href="/" active={active === "board"}>
+          <BoardHomeLink
+            ariaCurrent={active === "board" ? "page" : undefined}
+            className={`shrink-0 rounded-md px-2.5 py-2 text-sm ${active === "board" ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-600 hover:bg-zinc-100"}`}
+          >
             Board
-          </NavLink>
+          </BoardHomeLink>
           <NavLink href="/to-order" active={active === "order"}>
             To order
           </NavLink>

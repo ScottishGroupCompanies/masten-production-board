@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { boardCardHref } from "@/lib/card-navigation";
 import { clientMatches, type ClientEntry } from "@/lib/client-directory";
 import { formatRecordDate } from "@/lib/format";
 import { Input } from "@/components/ui/input";
@@ -126,7 +127,7 @@ function ClientSection({ client }: { client: ClientEntry }) {
         <div className="divide-y md:hidden">
           {client.orders.map((order) => (
             <div key={order.id} className="space-y-1 px-4 py-3 text-sm">
-              <Link href={`/cards/${order.id}`} className="font-medium underline">
+              <Link href={boardCardHref(order.id)} className="font-medium underline">
                 {order.workOrderNumber ? `W.O. ${order.workOrderNumber}` : "Open card"}
               </Link>
               <p className="leading-snug text-zinc-600">
@@ -166,7 +167,7 @@ function ClientSection({ client }: { client: ClientEntry }) {
               {client.orders.map((order) => (
                 <tr key={order.id} className="border-t">
                   <td className="px-4 py-3">
-                    <Link href={`/cards/${order.id}`} className="font-medium underline">
+                    <Link href={boardCardHref(order.id)} className="font-medium underline">
                       {order.workOrderNumber ? `W.O. ${order.workOrderNumber}` : "Open card"}
                     </Link>
                     <div className="text-sm leading-snug text-zinc-600">
