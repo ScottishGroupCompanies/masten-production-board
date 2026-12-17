@@ -51,6 +51,7 @@ import {
   type ColumnSort,
 } from "@/lib/column-sort";
 import { cardMatchesSearch, firstVisibleListId, type CardSearchFilters } from "@/lib/board-search";
+import { isExactWorkOrderMatch, rankWorkOrderMatches } from "@/lib/search-rank";
 import type { BoardCard, BoardData, CardDetail } from "@/lib/board-types";
 import { frontMaterialLines } from "@/lib/stock";
 import { formatShopDate, initials } from "@/lib/format";
@@ -354,9 +355,13 @@ export function BoardView({
         <div ref={boardRef} data-board-scroll="true" className="flex min-h-0 flex-1 touch-pan-x gap-3 overflow-x-auto overscroll-x-contain px-3 py-3 sm:px-4">
           {data.lists.map((list) => {
             const columnSort = sortFor(list.id);
-            const columnCards = sortColumnCards(
-              visible.filter((card) => card.listId === list.id),
-              columnSort,
+            // Search ranking is view-only. Stored positions and list assignments stay as they are.
+            const columnCards = rankWorkOrderMatches(
+              sortColumnCards(
+                visible.filter((card) => card.listId === list.id),
+                columnSort,
+              ),
+              filters.q,
             );
             const openCount = cards.filter((card) => card.listId === list.id && !card.archived).length;
             const archivedCount = cards.filter((card) => card.listId === list.id && card.archived).length;
@@ -365,6 +370,7 @@ export function BoardView({
                 key={list.id}
                 list={list}
                 cards={columnCards}
+                searchQuery={filters.q}
                 sort={columnSort}
                 onSort={(sort) => chooseSort(list.id, sort)}
                 openCount={openCount}
@@ -554,6 +560,7 @@ function scrollColumn(pointerX: number, pointerY: number) {
 function Column({
   list,
   cards,
+  searchQuery,
   sort,
   onSort,
   openCount,
@@ -569,6 +576,7 @@ function Column({
 }: {
   list: BoardData["lists"][number];
   cards: BoardCard[];
+  searchQuery: string;
   sort: ColumnSort;
   onSort: (sort: ColumnSort) => void;
   openCount: number;
@@ -615,7 +623,7 @@ function Column({
           {cards.map((card, index) => (
             <Fragment key={card.id}>
               {dropIndex === index ? <DropLine /> : null}
-              <SortableCard card={card} dragEnabled={dragEnabled} suppressClick={suppressClick} completed={card.listId === completedListId} onOpen={onOpen} onComplete={onComplete ? () => onComplete(card) : undefined} onArchive={onArchive ? () => onArchive(card) : undefined} />
+              <SortableCard card={card} exactMatch={isExactWorkOrderMatch(card.workOrderNumber, searchQuery)} dragEnabled={dragEnabled} suppressClick={suppressClick} completed={card.listId === completedListId} onOpen={onOpen} onComplete={onComplete ? () => onComplete(card) : undefined} onArchive={onArchive ? () => onArchive(card) : undefined} />
             </Fragment>
           ))}
         </SortableContext>
@@ -670,6 +678,7 @@ function DropLine() {
 
 function SortableCard({
   card,
+  exactMatch,
   dragEnabled,
   suppressClick,
   completed,
@@ -678,6 +687,7 @@ function SortableCard({
   onArchive,
 }: {
   card: BoardCard;
+  exactMatch: boolean;
   dragEnabled: boolean;
   suppressClick: RefObject<boolean>;
   completed: boolean;
@@ -695,7 +705,11 @@ function SortableCard({
     <div
       ref={setNodeRef}
       data-card-id={card.id}
-      className={isDragging ? "pointer-events-none opacity-40" : dragEnabled ? "cursor-grab active:cursor-grabbing" : undefined}
+      data-exact-match={exactMatch ? "true" : undefined}
+      className={[
+        isDragging ? "pointer-events-none opacity-40" : dragEnabled ? "cursor-grab active:cursor-grabbing" : "",
+        exactMatch ? "rounded-lg ring-2 ring-[#1c2b26]" : "",
+      ].filter(Boolean).join(" ") || undefined}
       {...attributes}
       {...(dragEnabled ? listeners : {})}
       onClick={(event) => {
@@ -705,13 +719,14 @@ function SortableCard({
         onOpen(card.id);
       }}
     >
-      <CardFace card={card} completed={completed} suppressClick={suppressClick} onOpen={() => onOpen(card.id)} onComplete={onComplete} onArchive={onArchive} />
+      <CardFace card={card} exactMatch={exactMatch} completed={completed} suppressClick={suppressClick} onOpen={() => onOpen(card.id)} onComplete={onComplete} onArchive={onArchive} />
     </div>
   );
 }
 
 function CardFace({
   card,
+  exactMatch = false,
   completed = false,
   onOpen,
   onComplete,
@@ -719,6 +734,7 @@ function CardFace({
   overlay = false,
 }: {
   card: BoardCard;
+  exactMatch?: boolean;
   completed?: boolean;
   suppressClick?: RefObject<boolean>;
   onOpen?: () => void;
@@ -796,6 +812,11 @@ function CardFace({
         ))}
       </ul>
       <div className="mt-2 flex flex-wrap items-center gap-1">
+        {exactMatch ? (
+          <span className="rounded-full bg-[#1c2b26] px-2 py-0.5 text-[11px] font-semibold text-white">
+            Exact match
+          </span>
+        ) : null}
         {card.dueDate ? (
           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${card.overdue ? "bg-red-700 text-white" : "bg-amber-100 text-amber-950"}`}>
             {card.overdue ? "Overdue" : "Due"} {formatShopDate(card.dueDate)}

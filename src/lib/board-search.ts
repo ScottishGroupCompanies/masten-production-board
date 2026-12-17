@@ -1,4 +1,5 @@
 import type { BoardCard } from "./board-types";
+import { workOrderNeedle } from "./search-rank";
 import { codeKey } from "./stock";
 
 export type CardSearchFilters = {
@@ -47,10 +48,21 @@ type SearchableCard = Pick<
 /**
  * Case-insensitive substring on customer, work order, invoice, phone numbers, size, and title.
  * Any material item code (mat, frame / moulding, fillet, and the other kinds) can also match.
+ * A leading "WO", "W.O.", or "#" is ignored when the rest is a work-order number, so
+ * "WO 51021" finds the same cards as "51021".
  */
 export function cardMatchesQuery(card: SearchableCard, query: string): boolean {
   const text = query.trim().toLowerCase();
   if (!text) return true;
+  if (queryTextMatches(card, query)) return true;
+  const needle = workOrderNeedle(query);
+  if (!needle || needle === text) return false;
+  return queryTextMatches(card, needle);
+}
+
+function queryTextMatches(card: SearchableCard, query: string): boolean {
+  const text = query.trim().toLowerCase();
+  if (!text) return false;
   const haystack = [
     card.customerName,
     card.workOrderNumber,
