@@ -46,6 +46,8 @@ test("inventory import, list, use, restore, and replace stay idempotent", async 
     listInventory,
     markInventoryUsed,
     restoreInventoryItem,
+    addInventoryReservationNote,
+    removeInventoryReservationNote,
   } = await import("./inventory");
 
   await ensureDatabase();
@@ -160,4 +162,55 @@ test("inventory import, list, use, restore, and replace stay idempotent", async 
     assert.ok(error instanceof CardError);
     return true;
   });
+
+  const reservedPiece = (await listInventory({ kind: "mat", code: "C1101" }))[0];
+  assert.ok(reservedPiece);
+  await import("./db").then(({ run }) =>
+    run("update inventory_items set notes = ? where id = ?", ["Shelf A", reservedPiece.id]),
+  );
+  const noted = await addInventoryReservationNote(
+    reservedPiece.id,
+    { workOrder: "26596", invoice: "20366", customer: "Sample Customer" },
+    AUTOMATION_ACTOR,
+  );
+  assert.equal(noted.status, "in_stock");
+  assert.equal(noted.usedFor, "");
+  assert.equal(noted.sizeLabel, reservedPiece.sizeLabel);
+  assert.match(noted.notes, /^Shelf A\nFor W\.O\. 26596, Inv 20366, Sample Customer \(added \d{1,2}\/\d{1,2} by automation\)$/);
+  assert.equal(noted.updatedBy, "automation");
+
+  const notedAgain = await addInventoryReservationNote(
+    reservedPiece.id,
+    { workOrder: "26596", invoice: "20366", customer: "Sample Customer" },
+    AUTOMATION_ACTOR,
+  );
+  assert.equal(notedAgain.notes, noted.notes);
+  assert.equal(notedAgain.updatedAt, noted.updatedAt);
+
+  const reserved = await listInventory({ reservedFor: "26596" });
+  assert.equal(reserved.length, 1);
+  assert.equal(reserved[0]?.id, reservedPiece.id);
+  assert.equal((await listInventory({ reservedFor: "2659" })).length, 0);
+
+  const cleared = await removeInventoryReservationNote(reservedPiece.id, "26596", AUTOMATION_ACTOR);
+  assert.equal(cleared.notes, "Shelf A");
+  assert.equal(cleared.status, "in_stock");
+
+  await markInventoryUsed(reservedPiece.id, { workOrder: "26596", invoice: "20366" }, AUTOMATION_ACTOR);
+  await assert.rejects(
+    () => addInventoryReservationNote(reservedPiece.id, { workOrder: "26600", invoice: "20370", customer: "Other" }, AUTOMATION_ACTOR),
+    (error: unknown) => {
+      assert.ok(error instanceof CardError);
+      assert.equal(error.status, 409);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => addInventoryReservationNote("missing-id", { workOrder: "26600", invoice: "20370", customer: "Other" }, AUTOMATION_ACTOR),
+    (error: unknown) => {
+      assert.ok(error instanceof CardError);
+      assert.equal(error.status, 404);
+      return true;
+    },
+  );
 });
