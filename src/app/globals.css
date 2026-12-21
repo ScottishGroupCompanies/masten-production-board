@@ -146,6 +146,7 @@
   }
   .no-print,
   .to-order-screen,
+  .inventory-screen,
   [data-sonner-toaster] {
     display: none !important;
   }

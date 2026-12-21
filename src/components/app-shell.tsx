@@ -12,7 +12,7 @@ function NavLink({ href, active, children }: { href: string; active: boolean; ch
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`shrink-0 rounded-md px-2.5 py-2 text-sm ${active ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-600 hover:bg-zinc-100"}`}
+      className={`shrink-0 rounded-md px-2 py-2 text-sm sm:px-2.5 ${active ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-600 hover:bg-zinc-100"}`}
     >
       {children}
     </Link>
@@ -25,27 +25,30 @@ export function AppShell({
   children,
 }: {
   user: CurrentUser;
-  active: "board" | "order" | "clients" | "card" | "users" | "discontinued";
+  active: "board" | "order" | "inventory" | "clients" | "card" | "users" | "discontinued";
   children: React.ReactNode;
 }) {
   const fullAccess = canOpenUsers(user.role);
   return (
     <div className="flex h-dvh flex-col print:h-auto">
       <ClearLoadError />
-      <header className="no-print flex shrink-0 items-center gap-2 border-b bg-[#f8f5ef] px-3 py-2 text-zinc-900 sm:gap-x-3 sm:px-4 sm:py-2.5">
+      <header className="no-print flex shrink-0 flex-wrap items-center gap-2 border-b bg-[#f8f5ef] px-3 py-2 text-zinc-900 sm:flex-nowrap sm:gap-x-3 sm:px-4 sm:py-2.5">
         <BoardHomeLink className="flex shrink-0 items-center gap-3" ariaLabel="Masten production board">
           <MastenWordmark priority />
           <span className="hidden text-sm font-medium leading-tight text-zinc-700 md:block">Production board</span>
         </BoardHomeLink>
-        <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto sm:ml-1">
+        <nav className="order-3 flex w-full min-w-0 items-center gap-1 overflow-x-auto sm:order-none sm:ml-1 sm:w-auto sm:flex-1">
           <BoardHomeLink
             ariaCurrent={active === "board" ? "page" : undefined}
-            className={`shrink-0 rounded-md px-2.5 py-2 text-sm ${active === "board" ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-600 hover:bg-zinc-100"}`}
+            className={`shrink-0 rounded-md px-2 py-2 text-sm sm:px-2.5 ${active === "board" ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-600 hover:bg-zinc-100"}`}
           >
             Board
           </BoardHomeLink>
           <NavLink href="/to-order" active={active === "order"}>
             To order
+          </NavLink>
+          <NavLink href="/inventory" active={active === "inventory"}>
+            Inventory
           </NavLink>
           <NavLink href="/clients" active={active === "clients"}>
             Clients
@@ -61,13 +64,15 @@ export function AppShell({
             </NavLink>
           ) : null}
         </nav>
-        <div className="hidden text-right sm:block">
-          <div className="text-sm leading-tight">{user.name}</div>
-          <div className="text-xs text-zinc-600">{roleLabel(user.role)}</div>
+        <div className="ml-auto flex items-center gap-2 sm:ml-0">
+          <div className="hidden text-right sm:block">
+            <div className="text-sm leading-tight">{user.name}</div>
+            <div className="text-xs text-zinc-600">{roleLabel(user.role)}</div>
+          </div>
+          <Suspense fallback={<span className="inline-block size-8 rounded-full bg-zinc-200" aria-hidden />}>
+            <AccountButton />
+          </Suspense>
         </div>
-        <Suspense fallback={<span className="inline-block size-8 rounded-full bg-zinc-200" aria-hidden />}>
-          <AccountButton />
-        </Suspense>
       </header>
       <div className="min-h-0 flex-1">{children}</div>
     </div>

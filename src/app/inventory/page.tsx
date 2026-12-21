@@ -1,0 +1,19 @@
+import { AppShell } from "@/components/app-shell";
+import { InventoryView } from "@/components/inventory-view";
+import { canEditBoard } from "@/lib/access";
+import { requireUser } from "@/lib/auth";
+import { listInventory } from "@/lib/inventory";
+import { ensureDatabase } from "@/lib/seed";
+
+export const metadata = { title: "Inventory · Masten Production Board" };
+
+export default async function InventoryPage() {
+  await ensureDatabase();
+  const user = await requireUser();
+  const items = await listInventory();
+  return (
+    <AppShell user={user} active="inventory">
+      <InventoryView items={items} canEdit={canEditBoard(user.role)} />
+    </AppShell>
+  );
+}
