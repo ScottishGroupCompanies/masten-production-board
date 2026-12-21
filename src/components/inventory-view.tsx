@@ -426,7 +426,7 @@ function ItemActions({
   if (!canEdit) return null;
   if (item.status === "used") {
     return (
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-nowrap justify-end gap-2">
         <Button
           size="sm"
           variant="secondary"
@@ -450,7 +450,7 @@ function ItemActions({
     );
   }
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className="flex flex-nowrap justify-end gap-2">
       <Button size="sm" variant="outline" className="h-11 lg:h-9" onClick={() => onEdit(item)}>
         Edit
       </Button>
