@@ -25,7 +25,7 @@ export function AppShell({
   children,
 }: {
   user: CurrentUser;
-  active: "board" | "order" | "clients" | "card" | "users" | "discontinued";
+  active: "board" | "order" | "inventory" | "clients" | "card" | "users" | "discontinued";
   children: React.ReactNode;
 }) {
   const fullAccess = canOpenUsers(user.role);
@@ -46,6 +46,9 @@ export function AppShell({
           </BoardHomeLink>
           <NavLink href="/to-order" active={active === "order"}>
             To order
+          </NavLink>
+          <NavLink href="/inventory" active={active === "inventory"}>
+            Inventory
           </NavLink>
           <NavLink href="/clients" active={active === "clients"}>
             Clients

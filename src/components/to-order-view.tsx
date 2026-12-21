@@ -65,6 +65,12 @@ export function ToOrderView({
               Lines that still need to be ordered, grouped by vendor. Frames are included until someone marks them in stock. Glass and foam are not, and discontinued mats are not.
               {canEdit ? "" : " You can look, and you cannot mark anything ordered."}
             </p>
+            <p className="mt-2 text-sm">
+              <Link href="/inventory" className="underline">
+                Open inventory
+              </Link>
+              {" · leftover mats and fillet stock"}
+            </p>
           </div>
           <div className="flex gap-2">
             <Button variant={showOrdered ? "outline" : "default"} onClick={() => setShowOrdered(false)}>

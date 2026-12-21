@@ -107,6 +107,8 @@ export type InStockLine = OrderLine & {
   pulled: boolean;
   pulledBy: string | null;
   pulledAt: string | null;
+  /** Matching leftover piece or fillet location from Inventory, when the code is on hand. */
+  inventoryHint: string | null;
 };
 
 export type Actor = { name: string; userId: string | null };

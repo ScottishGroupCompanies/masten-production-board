@@ -104,6 +104,7 @@ export function InStockSection({
               <th>Vendor</th>
               <th>Kind</th>
               <th>Size</th>
+              <th>Inventory</th>
               <th>W.O.</th>
               <th>Invoice</th>
               <th>Customer</th>
@@ -119,6 +120,7 @@ export function InStockSection({
                 <td>{line.vendor}</td>
                 <td>{line.kindLabel}</td>
                 <td>{line.orderSize}</td>
+                <td>{line.inventoryHint ?? "—"}</td>
                 <td>{line.workOrderNumber ?? "—"}</td>
                 <td>{line.invoiceNumber ?? "—"}</td>
                 <td>{line.customerName}</td>
@@ -142,6 +144,7 @@ function InStockCard({ line, canEdit }: { line: InStockLine; canEdit: boolean })
           <p className="text-zinc-600">
             {line.vendor} · {line.kindLabel} · {line.orderSize}
           </p>
+          {line.inventoryHint ? <p className="text-zinc-600">Inventory: {line.inventoryHint}</p> : null}
           <Link href={boardCardHref(line.cardId)} className="underline">
             {line.customerName}
           </Link>
@@ -170,6 +173,7 @@ function InStockRow({ line, canEdit }: { line: InStockLine; canEdit: boolean }) 
       <td className="px-4 py-3">
         {line.kindLabel}
         <div className="text-sm text-zinc-600">{line.vendor}</div>
+        {line.inventoryHint ? <div className="text-sm text-zinc-600">Inventory: {line.inventoryHint}</div> : null}
       </td>
       <td className="px-4 py-3 font-medium">{line.orderSize}</td>
       <td className="px-4 py-3">

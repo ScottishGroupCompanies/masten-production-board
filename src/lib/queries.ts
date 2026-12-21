@@ -8,7 +8,8 @@ import { pieceForDisplay } from "./invoice-numbering";
 import type { MatUseRow } from "./mat-in-use";
 import { orderListWhere } from "./order-list";
 import { isPullableKind, pullItemKey, pullRecordKey, sortInStockLines } from "./in-stock";
-import { MAT_KINDS, isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
+import { inventoryHintsForCodes } from "./inventory";
+import { MAT_KINDS, codeKey, isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
 import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type InStockLine, type MaterialView, type OrderLine } from "./board-types";
 
 type CardRow = {
@@ -508,6 +509,12 @@ export async function getInStock(): Promise<{ today: string; lines: InStockLine[
   }>("select card_id, kind, item_key, pulled, pulled_by, pulled_at from in_stock_pulls where pulled = 1");
   const pulledByKey = new Map(pulls.map((row) => [`${row.card_id}\n${row.kind}\n${row.item_key}`, row]));
   const invoiceOrders = await workOrdersByInvoice(pullable.map((row) => row.invoice_number));
+  let inventoryHints = new Map<string, string>();
+  try {
+    inventoryHints = await inventoryHintsForCodes(pullable.map((row) => row.item_code));
+  } catch {
+    inventoryHints = new Map();
+  }
   const [revisionRow, meta] = await Promise.all([
     get<{ revision: string | null; n: number | bigint }>("select max(updated_at) as revision, count(*) as n from cards"),
     get<{ value: string }>("select value from meta where key = ?", ["board_revision"]),
@@ -558,6 +565,7 @@ export async function getInStock(): Promise<{ today: string; lines: InStockLine[
         pulled: Boolean(pull && Number(pull.pulled) === 1),
         pulledBy: pull?.pulled_by ?? null,
         pulledAt: pull?.pulled_at ?? null,
+        inventoryHint: inventoryHints.get(codeKey(row.item_code)) ?? inventoryHints.get(`${codeKey(row.item_code)}D`) ?? null,
       };
     }),
   );

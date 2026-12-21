@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  formatUsedFor,
+  inventoryHintText,
+  inventoryItemMatches,
+  inventorySizeText,
+  normalizeLocation,
+  normalizeVendor,
+  parseAvailability,
+  parseInventoryKind,
+  parseMatSize,
+  type InventoryItem,
+} from "./inventory-model";
+import { normalizeInventoryInput } from "./inventory";
+
+function sample(partial: Partial<InventoryItem>): InventoryItem {
+  return {
+    id: "1",
+    kind: "mat",
+    vendor: "Crescent",
+    code: "C1101",
+    codeKey: "C1101",
+    description: "",
+    availability: "available",
+    width: "32",
+    height: "16 5/8",
+    sizeLabel: "32 x 16 5/8",
+    pieces: null,
+    stickLengths: "",
+    totalFootage: "",
+    location: "",
+    notes: "",
+    status: "in_stock",
+    usedFor: "",
+    usedWorkOrder: "",
+    usedInvoice: "",
+    source: "",
+    raw: null,
+    createdBy: "",
+    createdByUserId: null,
+    updatedBy: "",
+    updatedByUserId: null,
+    createdAt: "",
+    updatedAt: "",
+    ...partial,
+  };
+}
+
+describe("inventory helpers", () => {
+  test("parses kinds, availability, vendors, and locations from the shop sheets", () => {
+    assert.equal(parseInventoryKind("Mats"), "mat");
+    assert.equal(parseInventoryKind("fillets"), "fillet");
+    assert.equal(parseAvailability("AV"), "available");
+    assert.equal(parseAvailability("DISC"), "discontinued");
+    assert.equal(parseAvailability("?"), "available");
+    assert.equal(normalizeVendor("mat", "CRESCENT 4 PLY"), "Crescent");
+    assert.equal(normalizeVendor("fillet", "L (Larson)"), "Larson");
+    assert.equal(normalizeLocation("T 12"), "T12");
+    assert.deepEqual(parseMatSize("32 x 16 5/8"), { width: "32", height: "16 5/8", sizeLabel: "32 x 16 5/8" });
+  });
+
+  test("reads sheet column names into one inventory row", () => {
+    const mat = normalizeInventoryInput({
+      kind: "mat",
+      vendor: "bainbridge",
+      "mat number": "B4001",
+      size: "32 X 22",
+    });
+    assert.equal(mat.code, "B4001");
+    assert.equal(mat.sizeLabel, "32 X 22");
+    const fillet = normalizeInventoryInput({
+      kind: "fillet",
+      Vendor: "L",
+      "Fillet Number": "150CG",
+      "Description/Color": "EUROPEAN GOLD",
+      WIDTH: "1/4",
+      "AVAILABLE or DISCONTINUED": "AV",
+      "# OF PIECES": 5,
+      "STICK LENGTH & QUANTITY": "96'' (4 sticks), 60'' (1 stick)",
+      "TOTAL FOOTAGE": "80.3",
+      LOCATION: "T1",
+    });
+    assert.equal(fillet.code, "150CG");
+    assert.equal(fillet.location, "T1");
+    assert.equal(fillet.stickLengths?.includes("96"), true);
+  });
+
+  test("formats used notes and matches search text", () => {
+    assert.equal(formatUsedFor({ workOrder: "26596", invoice: "20366" }), "Used for W.O. 26596 / Inv 20366");
+    const item = sample({});
+    assert.equal(inventoryItemMatches(item, "C-1101"), true);
+    assert.equal(inventoryItemMatches(item, "16 5/8"), true);
+    assert.equal(inventorySizeText(item), "32 x 16 5/8");
+    assert.equal(
+      inventoryHintText([
+        sample({ kind: "fillet", location: "T3", width: "1/4", pieces: 4, stickLengths: "99, 78", totalFootage: "23.6", sizeLabel: "" }),
+      ]),
+      'T3 · 1/4" · 4 pc · 99, 78 · 23.6 ft',
+    );
+  });
+});

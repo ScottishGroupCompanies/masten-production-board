@@ -362,6 +362,37 @@ CREATE TABLE IF NOT EXISTS in_stock_pulls (
 );
 CREATE INDEX IF NOT EXISTS activity_card ON activity(card_id, created_at);
 CREATE INDEX IF NOT EXISTS notes_card ON notes(card_id, created_at);
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  vendor TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL,
+  code_key TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  availability TEXT NOT NULL DEFAULT 'available',
+  width TEXT NOT NULL DEFAULT '',
+  height TEXT NOT NULL DEFAULT '',
+  size_label TEXT NOT NULL DEFAULT '',
+  pieces INTEGER,
+  stick_lengths TEXT NOT NULL DEFAULT '',
+  total_footage TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'in_stock',
+  used_for TEXT NOT NULL DEFAULT '',
+  used_work_order TEXT NOT NULL DEFAULT '',
+  used_invoice TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  raw TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_by_user_id TEXT,
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_by_user_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inventory_items_kind_status ON inventory_items(kind, status);
+CREATE INDEX IF NOT EXISTS inventory_items_code_key ON inventory_items(code_key);
 CREATE TABLE IF NOT EXISTS lifesaver_status_events (
   id TEXT PRIMARY KEY,
   card_id TEXT NOT NULL,
@@ -401,6 +432,43 @@ CREATE TABLE IF NOT EXISTS discontinued_mats (
 /** Migration `in_stock_pulls`: shop pull marks for In Stock mats and fillets. */
 export const IN_STOCK_PULLS_MIGRATION = "in_stock_pulls";
 
+/** Migration `inventory_items`: leftover mat pieces and fillet stock from the shop sheets. */
+export const INVENTORY_ITEMS_MIGRATION = "inventory_items";
+
+const INVENTORY_ITEMS = `
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  vendor TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL,
+  code_key TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  availability TEXT NOT NULL DEFAULT 'available',
+  width TEXT NOT NULL DEFAULT '',
+  height TEXT NOT NULL DEFAULT '',
+  size_label TEXT NOT NULL DEFAULT '',
+  pieces INTEGER,
+  stick_lengths TEXT NOT NULL DEFAULT '',
+  total_footage TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'in_stock',
+  used_for TEXT NOT NULL DEFAULT '',
+  used_work_order TEXT NOT NULL DEFAULT '',
+  used_invoice TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  raw TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_by_user_id TEXT,
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_by_user_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inventory_items_kind_status ON inventory_items(kind, status);
+CREATE INDEX IF NOT EXISTS inventory_items_code_key ON inventory_items(code_key);
+`;
+
 const IN_STOCK_PULLS = `
 CREATE TABLE IF NOT EXISTS in_stock_pulls (
   card_id TEXT NOT NULL,
@@ -434,6 +502,9 @@ export async function migrate(): Promise<void> {
   // Existing databases already have SCHEMA applied. Create the pull table on migrate
   // even when CREATE TABLE IF NOT EXISTS in SCHEMA was recorded under an older setup.
   await execScript(IN_STOCK_PULLS);
+  // Existing databases already have SCHEMA applied. Create inventory on migrate
+  // even when CREATE TABLE IF NOT EXISTS in SCHEMA was recorded under an older setup.
+  await execScript(INVENTORY_ITEMS);
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_cell", "phone_cell TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_home", "phone_home TEXT NOT NULL DEFAULT ''");

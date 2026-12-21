@@ -341,6 +341,54 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/stock-check \
 
 The response lists how many lines were checked and the changes (capped at 200).
 
+### Inventory (mats and fillets on hand)
+
+The Inventory page (`/inventory`) is the shop list of leftover mats and fillet stock. It does not change card stock statuses, the daily stock check, To order, or the In Stock pull list. Each leftover mat piece is its own row. A fillet row keeps width, piece count, stick lengths, total footage, and location T1–T12.
+
+`GET /api/intake/inventory` returns the rows. Optional query: `kind=mat|fillet`, `status=in_stock|used`, `code=C1101`.
+
+`POST /api/intake/inventory/import` is the one-time load from the mats-in-stock sheet and the fillet sheet. Send one object per physical mat piece (split each size column into its own item) and one object per fillet row. `replace: true` deletes every stored item of the kinds in that payload, then inserts the new rows, so the same payload can be posted again.
+
+```bash
+curl -s http://127.0.0.1:4471/api/intake/inventory?kind=mat&status=in_stock \
+  -H "Authorization: Bearer dev-masten-intake-key"
+
+curl -s -X POST http://127.0.0.1:4471/api/intake/inventory/import \
+  -H "Authorization: Bearer dev-masten-intake-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "replace": true,
+    "items": [
+      {
+        "kind": "mat",
+        "vendor": "Crescent",
+        "code": "C1101",
+        "size": "32 x 16 5/8",
+        "source": "mats-in-stock",
+        "raw": { "sheet": "crescent", "code": "C1101", "SIZE 1": "32 x 16 5/8" }
+      },
+      {
+        "kind": "fillet",
+        "vendor": "Larson",
+        "code": "150CG",
+        "description": "EUROPEAN GOLD",
+        "width": "1/4",
+        "availability": "AV",
+        "pieces": 5,
+        "stickLengths": "96 in (4 sticks), 60 in (1 stick)",
+        "totalFootage": "80.3",
+        "location": "T1",
+        "source": "fillet-inventory",
+        "raw": { "Fillet Number": "150CG", "LOCATION": "T1" }
+      }
+    ]
+  }'
+```
+
+The import response reports `received`, `inserted`, `deleted`, `mats`, `fillets`, `kinds`, and `replace`.
+
+`POST /api/intake/inventory/{id}/use` marks one piece used. Body: `{ "workOrder": "26596", "invoice": "20366", "note": "optional" }`. The actor is recorded as `automation`.
+
 ### Mats already on an active work order
 
 `GET /api/intake/materials/in-use?codes=C9631,B8471` is read-only. The order email uses it to say whether a mat on the new card is already on another job, so the shop can share one mat sheet. Send the codes from the order you just created. Repeat `codes` or separate them with commas. Up to 500 codes.
@@ -793,6 +841,7 @@ SQLite. Development uses a local file. Production uses Cloudflare D1. A Turso li
 - `card_labels`, `card_assignees`, `card_field_values` — labels, people, and dropdown values.
 - `material_lines` — kind, item code, vendor, and stock status.
 - `in_stock_pulls` — whether an In Stock mat or fillet on a card has been pulled. Keyed by card, kind, and item code so a later intake rewrite of material rows does not clear the mark. Does not change `stock_status`. Migration name: `in_stock_pulls`.
+- `inventory_items` — leftover mat pieces and fillet stock. `kind` is `mat` or `fillet`. Mats store one row per physical leftover with width, height, and size label. Fillets store width, pieces, stick lengths, total footage, and location. `availability` is `available` or `discontinued`. `status` is `in_stock` or `used`. `source` and `raw` keep the original spreadsheet row from the import. Migration name: `inventory_items`. Database setup version `3`.
 - `discontinued_mats` — mat codes that can only come from stock on hand. Editable by admins and by the intake API.
 - `notes` — author and timestamp.
 - `checklists` and `checklist_items`.
@@ -809,7 +858,9 @@ Each tile shows the cover photo, the date the card was added, a Lifesaver sync l
 
 **Clients** lists one row per customer. The same name, ignoring case and punctuation, is one client. Each row shows phone and email, then every order newest first: work order, invoice, description, dates, and status, including completed cards and cards imported from Trello. Search matches the name or the phone. A new intake card or a historical import shows up on the next refresh.
 
-**To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark ordered sets that line to Order Placed and records who clicked and when. Undo order restores the status it had before that click. Below that list, **In Stock** shows every mat and fillet on an active order whose status is In Stock. Each line starts Unpulled. Full access can mark it Pulled after the piece is taken from stored mats and put in the active orders area, and can tap again to revert. The mark is stored separately from stock status, so intake and the daily stock check still own In Stock. Unpulled lines stay first, with a count. Print hides the rest of the app and prints the full In Stock list, including pull status. Marketing can look and print, and cannot change a pull mark. When every material on a card in **Verified Orders** is Order Placed, Backorder, In Stock, Here (or another in-shop status), or is glass or foam, the card moves to **Order(s) Placed** and a note says why. To Order, Pending, and Discontinued – not in stock, needs attention keep it from moving. If that auto-move is undone by one of those statuses, the card returns to Verified Orders. Cards already past Order(s) Placed are left where they are. The same check runs after an intake material update or a stock check.
+**To order** groups every To Order line by vendor. Mats show the sheet size to order (32x40, 40x60, or check size). Mark ordered sets that line to Order Placed and records who clicked and when. Undo order restores the status it had before that click. Below that list, **In Stock** shows every mat and fillet on an active order whose status is In Stock. Each line starts Unpulled. Full access can mark it Pulled after the piece is taken from stored mats and put in the active orders area, and can tap again to revert. The mark is stored separately from stock status, so intake and the daily stock check still own In Stock. Unpulled lines stay first, with a count. Print hides the rest of the app and prints the full In Stock list, including pull status. Marketing can look and print, and cannot change a pull mark. When a pull-list code matches Inventory, the line also shows the leftover size or fillet location. When every material on a card in **Verified Orders** is Order Placed, Backorder, In Stock, Here (or another in-shop status), or is glass or foam, the card moves to **Order(s) Placed** and a note says why. To Order, Pending, and Discontinued – not in stock, needs attention keep it from moving. If that auto-move is undone by one of those statuses, the card returns to Verified Orders. Cards already past Order(s) Placed are left where they are. The same check runs after an intake material update or a stock check.
+
+**Inventory** (`/inventory`, also linked from To order) lists leftover mats and fillets. Tabs switch Mats and Fillets. Search matches code, vendor, size, location, and notes. Used pieces stay hidden until **Show used** is on; those rows are struck through and keep the W.O. / invoice note. Print hides the rest of the app and prints the current tab. Full access can add a piece, edit it, mark it used, restore it, and delete it after confirm. Marketing can look and print. Discontinued codes stay usable from stock and are labeled stock only.
 
 ## Accounts
 
