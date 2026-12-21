@@ -1,29 +1,63 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { changeMaterialStatus, toggleOrdered } from "@/app/actions";
+import { InStockSection } from "@/components/in-stock-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { statusBucket } from "@/data/board-schema";
-import type { OrderLine } from "@/lib/board-types";
+import type { InStockLine, OrderLine } from "@/lib/board-types";
 import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { boardCardHref } from "@/lib/card-navigation";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
-export function ToOrderView({ lines, canEdit }: { lines: OrderLine[]; canEdit: boolean }) {
+export function ToOrderView({
+  lines,
+  inStock,
+  revision,
+  canEdit,
+}: {
+  lines: OrderLine[];
+  inStock: InStockLine[];
+  revision: string;
+  canEdit: boolean;
+}) {
+  const router = useRouter();
   const [showOrdered, setShowOrdered] = useState(false);
   const [query, setQuery] = useState("");
+  const seen = useRef(revision);
   const visible = lines.filter((line) => statusBucket(line.stockStatus) === (showOrdered ? "on_order" : "to_order"));
   const matched = useMemo(() => filterOrderLines(visible, query), [visible, query]);
   const groups = useMemo(() => groupLines(matched), [matched]);
+
+  useEffect(() => {
+    seen.current = revision;
+  }, [revision]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void fetch("/api/board/revision", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body: { revision?: string } | null) => {
+          if (!body?.revision || body.revision === seen.current) return;
+          seen.current = body.revision;
+          router.refresh();
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [router]);
+
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="h-full overflow-y-auto print:h-auto print:overflow-visible">
       <div className="mx-auto max-w-6xl p-4">
+        <div className="to-order-screen">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-3xl font-semibold leading-snug">To order</h1>
@@ -94,6 +128,8 @@ export function ToOrderView({ lines, canEdit }: { lines: OrderLine[]; canEdit: b
             ))}
           </div>
         )}
+        </div>
+        <InStockSection lines={inStock} query={query} canEdit={canEdit} />
       </div>
     </div>
   );

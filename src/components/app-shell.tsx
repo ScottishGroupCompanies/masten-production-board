@@ -30,9 +30,9 @@ export function AppShell({
 }) {
   const fullAccess = canOpenUsers(user.role);
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-dvh flex-col print:h-auto">
       <ClearLoadError />
-      <header className="flex shrink-0 items-center gap-2 border-b bg-[#f8f5ef] px-3 py-2 text-zinc-900 sm:gap-x-3 sm:px-4 sm:py-2.5">
+      <header className="no-print flex shrink-0 items-center gap-2 border-b bg-[#f8f5ef] px-3 py-2 text-zinc-900 sm:gap-x-3 sm:px-4 sm:py-2.5">
         <BoardHomeLink className="flex shrink-0 items-center gap-3" ariaLabel="Masten production board">
           <MastenWordmark priority />
           <span className="hidden text-sm font-medium leading-tight text-zinc-700 md:block">Production board</span>

@@ -96,6 +96,7 @@ const CARDS: SeedCard[] = [
     materials: [
       { kind: "frame", itemCode: "LJ-2240", vendor: "Larson", stockStatus: "not_in_stock" },
       { kind: "top_mat", itemCode: "C-1634", vendor: "Crescent", stockStatus: "in_stock" },
+      { kind: "fillet", itemCode: "L-88", vendor: "Larson", stockStatus: "in_stock" },
       { kind: "glazing", itemCode: "Conservation UV 16x20", vendor: "Larson", stockStatus: "needs_human_check" },
       { kind: "backing", itemCode: "Dry mount tissue", vendor: "Larson", stockStatus: "in_stock" },
     ],

@@ -16,6 +16,7 @@ import { ORDER_PLACED, NEW_WORK_ORDERS, placementDecision, placementNote } from 
 import { applyInvoiceNumbering } from "./invoice-numbering";
 import { recordLifesaverListChange } from "./lifesaver-sync";
 import { COMPLETED_LIST_NAME, canonicalListName } from "./board-lists";
+import { isPullableKind, pullItemKey } from "./in-stock";
 import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, resolveDimensions } from "./stock";
 
 async function activity(tx: Tx, cardId: string, actor: Actor, kind: string, summary: string) {
@@ -949,6 +950,71 @@ export async function setCover(attachmentId: string, actor: Actor) {
     await tx.run("update attachments set is_cover = 0 where card_id = ?", [file[0].card_id]);
     await tx.run("update attachments set is_cover = 1 where id = ?", [attachmentId]);
     await activity(tx, file[0].card_id, actor, "attachment", `${actor.name} set ${file[0].filename} as the cover.`);
+  });
+}
+
+/**
+ * Mark an In Stock mat or fillet Pulled, or revert it to Unpulled.
+ * Leaves stock_status alone so intake and the daily stock check keep working.
+ */
+export async function toggleInStockPull(materialId: string, actor: Actor) {
+  await transaction(async (tx) => {
+    const line = await tx.all<{
+      card_id: string;
+      kind: string;
+      item_code: string;
+      stock_status: string;
+      archived: number;
+      list_kind: string;
+    }>(
+      `select material_lines.card_id, material_lines.kind, material_lines.item_code, material_lines.stock_status,
+              cards.archived, lists.kind as list_kind
+       from material_lines
+       join cards on cards.id = material_lines.card_id
+       join lists on lists.id = cards.list_id
+       where material_lines.id = ?`,
+      [materialId],
+    );
+    if (!line[0]) throw new CardError("Material line not found.", 404);
+    const current = line[0];
+    const kind = parseKind(current.kind) ?? current.kind;
+    if (!isPullableKind(kind)) throw new CardError("Only mats and fillets can be marked pulled.");
+    if (current.stock_status !== "in_stock") throw new CardError("Only an In Stock mat or fillet can be marked pulled.");
+    if (Number(current.archived) === 1 || current.list_kind !== "production") {
+      throw new CardError("That order is not active.");
+    }
+    const itemKey = pullItemKey(current.item_code);
+    if (!itemKey) throw new CardError("That material has no item code.");
+    const existing = await tx.all<{ pulled: number }>(
+      "select pulled from in_stock_pulls where card_id = ? and kind = ? and item_key = ?",
+      [current.card_id, kind, itemKey],
+    );
+    const nextPulled = !(existing[0] && Number(existing[0].pulled) === 1);
+    const now = new Date().toISOString();
+    await tx.run(
+      `insert into in_stock_pulls (card_id, kind, item_key, pulled, pulled_by, pulled_at)
+       values (?, ?, ?, ?, ?, ?)
+       on conflict(card_id, kind, item_key) do update set
+         pulled = excluded.pulled,
+         pulled_by = excluded.pulled_by,
+         pulled_at = excluded.pulled_at`,
+      [current.card_id, kind, itemKey, nextPulled ? 1 : 0, nextPulled ? actor.name : null, nextPulled ? now : null],
+    );
+    await tx.run("update cards set updated_at = ? where id = ?", [now, current.card_id]);
+    await tx.run(
+      `insert into meta (key, value) values (?, ?)
+       on conflict(key) do update set value = excluded.value`,
+      ["board_revision", randomUUID()],
+    );
+    await activity(
+      tx,
+      current.card_id,
+      actor,
+      "material_pull",
+      nextPulled
+        ? `${actor.name} marked ${current.item_code} (${kindLabel(kind)}) pulled from stored stock.`
+        : `${actor.name} marked ${current.item_code} (${kindLabel(kind)}) unpulled.`,
+    );
   });
 }
 
