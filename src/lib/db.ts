@@ -351,6 +351,15 @@ CREATE INDEX IF NOT EXISTS cards_invoice ON cards(invoice_number);
 CREATE INDEX IF NOT EXISTS cards_list ON cards(list_id, position);
 CREATE INDEX IF NOT EXISTS materials_card ON material_lines(card_id, position);
 CREATE INDEX IF NOT EXISTS materials_status ON material_lines(stock_status);
+CREATE TABLE IF NOT EXISTS in_stock_pulls (
+  card_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  item_key TEXT NOT NULL,
+  pulled INTEGER NOT NULL DEFAULT 0,
+  pulled_by TEXT,
+  pulled_at TEXT,
+  PRIMARY KEY (card_id, kind, item_key)
+);
 CREATE INDEX IF NOT EXISTS activity_card ON activity(card_id, created_at);
 CREATE INDEX IF NOT EXISTS notes_card ON notes(card_id, created_at);
 CREATE TABLE IF NOT EXISTS lifesaver_status_events (
@@ -389,6 +398,21 @@ CREATE TABLE IF NOT EXISTS discontinued_mats (
 );
 `;
 
+/** Migration `in_stock_pulls`: shop pull marks for In Stock mats and fillets. */
+export const IN_STOCK_PULLS_MIGRATION = "in_stock_pulls";
+
+const IN_STOCK_PULLS = `
+CREATE TABLE IF NOT EXISTS in_stock_pulls (
+  card_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  item_key TEXT NOT NULL,
+  pulled INTEGER NOT NULL DEFAULT 0,
+  pulled_by TEXT,
+  pulled_at TEXT,
+  PRIMARY KEY (card_id, kind, item_key)
+);
+`;
+
 async function addColumnIfMissing(table: string, column: string, definition: string): Promise<void> {
   try {
     const columns = await all<{ name: string }>(`pragma table_info(${table})`);
@@ -407,6 +431,9 @@ async function addColumnIfMissing(table: string, column: string, definition: str
 export async function migrate(): Promise<void> {
   await execScript(SCHEMA);
   await execScript(DISCONTINUED);
+  // Existing databases already have SCHEMA applied. Create the pull table on migrate
+  // even when CREATE TABLE IF NOT EXISTS in SCHEMA was recorded under an older setup.
+  await execScript(IN_STOCK_PULLS);
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_cell", "phone_cell TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_home", "phone_home TEXT NOT NULL DEFAULT ''");

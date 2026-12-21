@@ -1,4 +1,4 @@
-import { kindLabel, statusesInBuckets, type MaterialKind, type StockStatus } from "@/data/board-schema";
+import { kindLabel, parseKind, statusesInBuckets, type MaterialKind, type StockStatus } from "@/data/board-schema";
 import { groupClients, type ClientEntry, type ClientSourceCard } from "./client-directory";
 import { discontinuedStemSet } from "./discontinued";
 import { all, batchAll, get } from "./db";
@@ -7,8 +7,9 @@ import { lifesaverNote } from "./lifesaver-sync";
 import { pieceForDisplay } from "./invoice-numbering";
 import type { MatUseRow } from "./mat-in-use";
 import { orderListWhere } from "./order-list";
+import { isPullableKind, pullItemKey, pullRecordKey, sortInStockLines } from "./in-stock";
 import { MAT_KINDS, isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
-import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type MaterialView, type OrderLine } from "./board-types";
+import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type InStockLine, type MaterialView, type OrderLine } from "./board-types";
 
 type CardRow = {
   id: string;
@@ -462,6 +463,108 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
       }),
     };
     }),
+  };
+}
+
+export async function getInStock(): Promise<{ today: string; lines: InStockLine[]; revision: string }> {
+  const today = shopToday();
+  const rows = await all<{
+    id: string;
+    kind: string;
+    item_code: string;
+    vendor: string;
+    stock_status: string;
+    card_id: string;
+    origin: string | null;
+    customer_name: string;
+    work_order_number: string | null;
+    invoice_number: string | null;
+    piece_index: number | null;
+    piece_count: number | null;
+    size: string;
+    phone: string;
+    due_date: string | null;
+    list_name: string;
+    list_kind: string;
+  }>(
+    `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
+            cards.id as card_id, cards.origin, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
+            cards.piece_count, cards.size, cards.phone, cards.due_date, lists.name as list_name, lists.kind as list_kind
+     from material_lines
+     join cards on cards.id = material_lines.card_id
+     join lists on lists.id = cards.list_id
+     where material_lines.stock_status = 'in_stock'
+       and cards.archived = 0 and lists.kind = 'production'
+     order by material_lines.vendor, cards.due_date`,
+  );
+  const pullable = rows.filter((row) => isPullableKind(row.kind) && pullItemKey(row.item_code));
+  const pulls = await all<{
+    card_id: string;
+    kind: string;
+    item_key: string;
+    pulled: number;
+    pulled_by: string | null;
+    pulled_at: string | null;
+  }>("select card_id, kind, item_key, pulled, pulled_by, pulled_at from in_stock_pulls where pulled = 1");
+  const pulledByKey = new Map(pulls.map((row) => [`${row.card_id}\n${row.kind}\n${row.item_key}`, row]));
+  const invoiceOrders = await workOrdersByInvoice(pullable.map((row) => row.invoice_number));
+  const [revisionRow, meta] = await Promise.all([
+    get<{ revision: string | null; n: number | bigint }>("select max(updated_at) as revision, count(*) as n from cards"),
+    get<{ value: string }>("select value from meta where key = ?", ["board_revision"]),
+  ]);
+  const lines = sortInStockLines(
+    pullable.map((row) => {
+      const kind = parseKind(row.kind) ?? row.kind;
+      const shown = row.origin === TRELLO_ORIGIN
+        ? { pieceIndex: row.piece_index, pieceCount: row.piece_count }
+        : pieceForDisplay(
+            {
+              workOrderNumber: row.work_order_number,
+              pieceIndex: row.piece_index,
+              pieceCount: row.piece_count,
+            },
+            invoiceOrders.get(row.invoice_number?.trim() ?? "") ?? [],
+          );
+      const pull = pulledByKey.get(pullRecordKey(row.card_id, kind, row.item_code));
+      return {
+        materialId: row.id,
+        kind,
+        kindLabel: kindLabel(kind),
+        itemCode: row.item_code,
+        vendor: row.vendor || "Unassigned vendor",
+        stockStatus: row.stock_status as StockStatus,
+        cardId: row.card_id,
+        customerName: row.customer_name,
+        workOrderNumber: row.work_order_number,
+        invoiceNumber: row.invoice_number,
+        pieceIndex: shown.pieceIndex,
+        pieceCount: shown.pieceCount,
+        size: row.size,
+        orderSize: orderSizeFor(kind, row.size),
+        dueDate: row.due_date,
+        overdue: isOverdue(row.due_date, row.list_kind, false, today),
+        listName: row.list_name,
+        orderedBy: null,
+        orderedAt: null,
+        title: cardTitle({
+          customerName: row.customer_name,
+          workOrderNumber: row.work_order_number,
+          invoiceNumber: row.invoice_number,
+          pieceIndex: shown.pieceIndex,
+          pieceCount: shown.pieceCount,
+          size: row.size,
+          phone: row.phone,
+        }),
+        pulled: Boolean(pull && Number(pull.pulled) === 1),
+        pulledBy: pull?.pulled_by ?? null,
+        pulledAt: pull?.pulled_at ?? null,
+      };
+    }),
+  );
+  return {
+    today,
+    lines,
+    revision: `${revisionRow?.revision ?? ""}:${Number(revisionRow?.n ?? 0)}:${meta?.value ?? ""}`,
   };
 }
 

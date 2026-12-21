@@ -87,6 +87,11 @@ export async function toggleOrdered(materialId: string, cardId: string) {
   return run(cardId, () => writes.toggleMaterialOrdered(materialId, { name: user.name, userId: user.id }));
 }
 
+export async function toggleInStockPull(materialId: string, cardId: string) {
+  const user = await requireWriter();
+  return run(cardId, () => writes.toggleInStockPull(materialId, { name: user.name, userId: user.id }));
+}
+
 export async function createMaterial(cardId: string, input: { kind: string; itemCode: string; vendor?: string; stockStatus?: string }) {
   const user = await requireWriter();
   return run(cardId, () => writes.addMaterial(cardId, input, { name: user.name, userId: user.id }));

@@ -102,6 +102,13 @@ export type OrderLine = {
   orderedAt: string | null;
 };
 
+/** In Stock mat or fillet on an active order, with the shop pull mark. */
+export type InStockLine = OrderLine & {
+  pulled: boolean;
+  pulledBy: string | null;
+  pulledAt: string | null;
+};
+
 export type Actor = { name: string; userId: string | null };
 
 export type CardInput = {
