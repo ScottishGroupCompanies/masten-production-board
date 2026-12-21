@@ -345,7 +345,7 @@ The response lists how many lines were checked and the changes (capped at 200).
 
 The Inventory page (`/inventory`) is the shop list of leftover mats and fillet stock. It does not change card stock statuses, the daily stock check, To order, or the In Stock pull list. Each leftover mat piece is its own row. A fillet row keeps width, piece count, stick lengths, total footage, and location T1–T12.
 
-`GET /api/intake/inventory` returns the rows. Optional query: `kind=mat|fillet`, `status=in_stock|used`, `code=C1101`.
+`GET /api/intake/inventory` returns the rows, including `notes`. Optional query: `kind=mat|fillet`, `status=in_stock|used`, `code=C1101`, `reservedFor=26596`. `reservedFor` keeps items whose notes contain a line starting `For W.O. 26596`.
 
 `POST /api/intake/inventory/import` is the one-time load from the mats-in-stock sheet and the fillet sheet. Send one object per physical mat piece (split each size column into its own item) and one object per fillet row. `replace: true` deletes every stored item of the kinds in that payload, then inserts the new rows, so the same payload can be posted again.
 
@@ -388,6 +388,10 @@ curl -s -X POST http://127.0.0.1:4471/api/intake/inventory/import \
 The import response reports `received`, `inserted`, `deleted`, `mats`, `fillets`, `kinds`, and `replace`.
 
 `POST /api/intake/inventory/{id}/use` marks one piece used. Body: `{ "workOrder": "26596", "invoice": "20366", "note": "optional" }`. The actor is recorded as `automation`.
+
+`POST /api/intake/inventory/{id}/note` appends one reservation line to `notes` and leaves status, `usedFor`, and every other inventory field unchanged. Body: `{ "workOrder": "26596", "invoice": "20366", "customer": "Sample Customer", "note": "optional" }`. The line is `For W.O. 26596, Inv 20366, Sample Customer (added 12/21 by automation)`. The actor is `automation`. If a line starting `For W.O. 26596` is already on that item, the response is 200 and the item is unchanged. Unknown id is 404. A used item is 409.
+
+`DELETE /api/intake/inventory/{id}/note?workOrder=26596` removes only the reservation line for that work order.
 
 ### Mats already on an active work order
 

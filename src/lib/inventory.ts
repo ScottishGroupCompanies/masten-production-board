@@ -13,6 +13,10 @@ import {
   parseInventoryKind,
   parseInventoryStatus,
   parseMatSize,
+  appendInventoryNote,
+  formatReservationNote,
+  noteHasWorkOrder,
+  removeReservationNote,
   type InventoryItem,
   type InventoryKind,
   type InventoryWrite,
@@ -30,6 +34,9 @@ export {
   parseInventoryKind,
   parseInventoryStatus,
   parseMatSize,
+  inventoryNoteLines,
+  isReservationNoteLine,
+  noteHasWorkOrder,
 } from "./inventory-model";
 export type {
   InventoryAvailability,
@@ -249,7 +256,7 @@ async function discontinuedStemsSafe(): Promise<Set<string>> {
   }
 }
 
-export async function listInventory(filters: { kind?: string; status?: string; code?: string } = {}): Promise<InventoryItem[]> {
+export async function listInventory(filters: { kind?: string; status?: string; code?: string; reservedFor?: string } = {}): Promise<InventoryItem[]> {
   const kind = filters.kind ? parseInventoryKind(filters.kind) : null;
   if (filters.kind && !kind) throw new CardError("kind must be mat or fillet.");
   const status = filters.status ? parseInventoryStatus(filters.status) : null;
@@ -278,7 +285,10 @@ export async function listInventory(filters: { kind?: string; status?: string; c
   const where = clauses.length ? ` where ${clauses.join(" and ")}` : "";
   const rows = await all<InventoryRow>(`${SELECT}${where} order by kind, vendor, code, size_label, location, created_at`, args);
   const stems = await discontinuedStemsSafe();
-  return rows.map((row) => fromRow(row, stems));
+  const items = rows.map((row) => fromRow(row, stems));
+  const reservedFor = filters.reservedFor?.trim() ?? "";
+  if (!reservedFor) return items;
+  return items.filter((item) => noteHasWorkOrder(item.notes, reservedFor));
 }
 
 export async function getInventoryItem(id: string): Promise<InventoryItem> {
@@ -397,6 +407,65 @@ export async function updateInventoryItem(id: string, input: Partial<InventoryWr
         now,
         id,
       ],
+    );
+  });
+  return getInventoryItem(id);
+}
+
+function shopMonthDay(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(now);
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  const day = parts.find((part) => part.type === "day")?.value ?? "";
+  return `${month}/${day}`;
+}
+
+export async function addInventoryReservationNote(
+  id: string,
+  input: { workOrder?: string; invoice?: string; customer?: string; note?: string },
+  actor: Actor,
+): Promise<InventoryItem> {
+  const workOrder = (input.workOrder ?? "").trim();
+  const invoice = (input.invoice ?? "").trim();
+  const customer = (input.customer ?? "").trim();
+  if (!workOrder) throw new CardError("workOrder is required.");
+  if (!invoice) throw new CardError("invoice is required.");
+  if (!customer) throw new CardError("customer is required.");
+  const current = await getInventoryItem(id);
+  if (current.status === "used") throw new CardError("That inventory piece is already used.", 409);
+  if (noteHasWorkOrder(current.notes, workOrder)) return current;
+  const line = formatReservationNote({
+    workOrder,
+    invoice,
+    customer,
+    note: input.note,
+    addedOn: shopMonthDay(),
+  });
+  const notes = appendInventoryNote(current.notes, line);
+  const now = new Date().toISOString();
+  await transaction(async (tx) => {
+    await tx.run(
+      `update inventory_items set notes = ?, updated_by = ?, updated_by_user_id = ?, updated_at = ? where id = ?`,
+      [notes, actor.name, actor.userId, now, id],
+    );
+  });
+  return getInventoryItem(id);
+}
+
+export async function removeInventoryReservationNote(id: string, workOrder: string, actor: Actor): Promise<InventoryItem> {
+  const wo = workOrder.trim();
+  if (!wo) throw new CardError("workOrder is required.");
+  const current = await getInventoryItem(id);
+  if (!noteHasWorkOrder(current.notes, wo)) return current;
+  const notes = removeReservationNote(current.notes, wo);
+  const now = new Date().toISOString();
+  await transaction(async (tx) => {
+    await tx.run(
+      `update inventory_items set notes = ?, updated_by = ?, updated_by_user_id = ?, updated_at = ? where id = ?`,
+      [notes, actor.name, actor.userId, now, id],
     );
   });
   return getInventoryItem(id);

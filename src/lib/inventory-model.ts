@@ -177,6 +177,60 @@ export function inventoryHintText(items: InventoryItem[]): string | null {
   return detail ? `${live.length} pieces · ${detail}` : `${live.length} pieces`;
 }
 
+export function inventoryNoteLines(notes: string): string[] {
+  return notes
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function isReservationNoteLine(line: string): boolean {
+  return line.trim().startsWith("For W.O.");
+}
+
+export function reservationNotePrefix(workOrder: string): string {
+  return `For W.O. ${workOrder.trim()}`;
+}
+
+export function noteHasWorkOrder(notes: string, workOrder: string): boolean {
+  const prefix = reservationNotePrefix(workOrder);
+  if (!workOrder.trim()) return false;
+  return inventoryNoteLines(notes).some((line) => line === prefix || line.startsWith(`${prefix},`) || line.startsWith(`${prefix} `));
+}
+
+export function formatReservationNote(input: {
+  workOrder: string;
+  invoice: string;
+  customer: string;
+  note?: string;
+  addedOn?: string;
+}): string {
+  const workOrder = input.workOrder.trim();
+  const invoice = input.invoice.trim();
+  const customer = input.customer.trim();
+  const extra = (input.note ?? "").trim();
+  const addedOn = (input.addedOn ?? "").trim();
+  const line = `For W.O. ${workOrder}, Inv ${invoice}, ${customer} (added ${addedOn} by automation)`;
+  return extra ? `${line} ${extra}` : line;
+}
+
+export function appendInventoryNote(notes: string, line: string): string {
+  const current = notes.replace(/\s+$/g, "");
+  return current ? `${current}\n${line}` : line;
+}
+
+export function removeReservationNote(notes: string, workOrder: string): string {
+  const prefix = reservationNotePrefix(workOrder);
+  return notes
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return false;
+      return !(trimmed === prefix || trimmed.startsWith(`${prefix},`) || trimmed.startsWith(`${prefix} `));
+    })
+    .join("\n");
+}
+
 export function inventoryItemMatches(item: InventoryItem, query: string): boolean {
   const text = query.trim().toLowerCase();
   if (!text) return true;

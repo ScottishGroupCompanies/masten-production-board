@@ -12,6 +12,7 @@ export async function GET(request: Request) {
       kind: url.searchParams.get("kind") ?? undefined,
       status: url.searchParams.get("status") ?? undefined,
       code: url.searchParams.get("code") ?? undefined,
+      reservedFor: url.searchParams.get("reservedFor") ?? undefined,
     });
     return Response.json({ items: items.map(publicInventoryItem), count: items.length });
   } catch (error) {

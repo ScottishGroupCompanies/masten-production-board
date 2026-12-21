@@ -10,6 +10,11 @@ import {
   parseAvailability,
   parseInventoryKind,
   parseMatSize,
+  appendInventoryNote,
+  formatReservationNote,
+  isReservationNoteLine,
+  noteHasWorkOrder,
+  removeReservationNote,
   type InventoryItem,
 } from "./inventory-model";
 import { normalizeInventoryInput } from "./inventory";
@@ -91,6 +96,19 @@ describe("inventory helpers", () => {
     const item = sample({});
     assert.equal(inventoryItemMatches(item, "C-1101"), true);
     assert.equal(inventoryItemMatches(item, "16 5/8"), true);
+    const reserved = sample({
+      notes: "Keep this.\nFor W.O. 26596, Inv 20366, Sample Customer (added 12/21 by automation)",
+    });
+    assert.equal(inventoryItemMatches(reserved, "26596"), true);
+    assert.equal(isReservationNoteLine("For W.O. 26596, Inv 20366, Sample Customer (added 12/21 by automation)"), true);
+    assert.equal(
+      formatReservationNote({ workOrder: "26596", invoice: "20366", customer: "Sample Customer", addedOn: "12/21" }),
+      "For W.O. 26596, Inv 20366, Sample Customer (added 12/21 by automation)",
+    );
+    assert.equal(noteHasWorkOrder(reserved.notes, "26596"), true);
+    assert.equal(noteHasWorkOrder(reserved.notes, "2659"), false);
+    assert.equal(appendInventoryNote("Keep this.", "For W.O. 1, Inv 2, A (added 12/21 by automation)"), "Keep this.\nFor W.O. 1, Inv 2, A (added 12/21 by automation)");
+    assert.equal(removeReservationNote(reserved.notes, "26596"), "Keep this.");
     assert.equal(inventorySizeText(item), "32 x 16 5/8");
     assert.equal(
       inventoryHintText([

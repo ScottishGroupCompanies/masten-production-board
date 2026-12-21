@@ -27,7 +27,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   inventoryItemMatches,
+  inventoryNoteLines,
   inventorySizeText,
+  isReservationNoteLine,
   type InventoryItem,
   type InventoryKind,
   type InventoryWrite,
@@ -240,7 +242,7 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
                   <td>{inventorySizeText(item)}</td>
                   {kind === "fillet" ? <td>{item.location || "—"}</td> : null}
                   <td>{item.availability === "discontinued" ? "Discontinued" : "Available"}</td>
-                  <td>{item.usedFor || item.notes || "—"}</td>
+                  <td>{[item.usedFor, item.notes].filter(Boolean).join(" · ") || "—"}</td>
                   <td>{item.status === "used" ? "Used" : "In stock"}</td>
                 </tr>
               ))}
@@ -357,7 +359,8 @@ function InventoryCard({
             {item.location ? ` · ${item.location}` : ""}
           </p>
           <Availability item={item} />
-          {item.usedFor ? <p className="text-zinc-600">{item.usedFor}</p> : item.notes ? <p className="text-zinc-600">{item.notes}</p> : null}
+          {item.usedFor ? <p className="text-zinc-600">{item.usedFor}</p> : null}
+          <NoteLines notes={item.notes} />
         </div>
       </div>
       <ItemActions item={item} canEdit={canEdit} onEdit={onEdit} onUse={onUse} onDelete={onDelete} />
@@ -391,13 +394,40 @@ function InventoryRow({
       <td className="px-4 py-3">
         <Availability item={item} />
       </td>
-      <td className="px-4 py-3 text-sm text-zinc-600">{item.usedFor || item.notes || "—"}</td>
+      <td className="px-4 py-3 text-sm text-zinc-600">
+        {item.usedFor ? <p>{item.usedFor}</p> : null}
+        <NoteLines notes={item.notes} />
+        {!item.usedFor && !item.notes ? "—" : null}
+      </td>
       {canEdit ? (
         <td className="px-4 py-3 text-right">
           <ItemActions item={item} canEdit={canEdit} onEdit={onEdit} onUse={onUse} onDelete={onDelete} />
         </td>
       ) : null}
     </tr>
+  );
+}
+
+function NoteLines({ notes }: { notes: string }) {
+  const lines = inventoryNoteLines(notes);
+  if (!lines.length) return null;
+  return (
+    <div className="mt-1 space-y-1">
+      {lines.map((line) =>
+        isReservationNoteLine(line) ? (
+          <p
+            key={line}
+            className="inline-flex max-w-full rounded-md bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-950"
+          >
+            {line}
+          </p>
+        ) : (
+          <p key={line} className="text-sm text-zinc-600">
+            {line}
+          </p>
+        ),
+      )}
+    </div>
   );
 }
 
