@@ -866,6 +866,8 @@ Each tile shows the cover photo, the date the card was added, a Lifesaver sync l
 
 **Inventory** (`/inventory`, also linked from To order) lists leftover mats and fillets. Tabs switch Mats and Fillets. Search matches code, vendor, size, location, and notes. Used pieces stay hidden until **Show used** is on; those rows are struck through and keep the W.O. / invoice note. Print hides the rest of the app and prints the current tab. Full access can add a piece, edit it, mark it used, restore it, and delete it after confirm. Marketing can look and print. Discontinued codes stay usable from stock and are labeled stock only.
 
+**Reserved Mats** sits above the inventory list. It shows unused pieces whose notes contain a `For W.O.` line, grouped by work order, newest first. Each group shows invoice, customer, and the board list when a card exists. A piece noted for more than one W.O. is flagged as a possible conflict. A reservation whose card is archived, completed, or missing is flagged **Order no longer active**. Print in that view prints the reserved pull sheet. Mark used still marks the piece used, and it then drops out of Reserved Mats.
+
 ## Accounts
 
 Sign-in is Clerk. Access is the union of two server lists and the `users` table. `BOARD_FULL_ACCESS_EMAILS` is full access. `BOARD_VIEW_ONLY_EMAILS` is Marketing, and an empty or missing value means nobody has that role from the environment. Any verified email on the Clerk user is compared, ignoring case. A signed-in person on neither list sees **Not authorized** and is told to ask Jenny. They do not see the board.

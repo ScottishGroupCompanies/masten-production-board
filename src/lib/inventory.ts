@@ -17,10 +17,13 @@ import {
   formatReservationNote,
   noteHasWorkOrder,
   removeReservationNote,
+  reservationNotesFor,
   type InventoryItem,
   type InventoryKind,
   type InventoryWrite,
+  type ReservedOrderLookup,
 } from "./inventory-model";
+import { isActiveWorkOrder } from "./board-lists";
 import { codeKey, matchesDiscontinued } from "./stock";
 
 export {
@@ -37,6 +40,10 @@ export {
   inventoryNoteLines,
   isReservationNoteLine,
   noteHasWorkOrder,
+  parseReservationNote,
+  reservationNotesFor,
+  groupReservedInventory,
+  reservedPieceCount,
 } from "./inventory-model";
 export type {
   InventoryAvailability,
@@ -44,6 +51,10 @@ export type {
   InventoryKind,
   InventoryStatus,
   InventoryWrite,
+  ReservationNote,
+  ReservedGroup,
+  ReservedOrderLookup,
+  ReservedPiece,
 } from "./inventory-model";
 
 export const AUTOMATION_ACTOR: Actor = { name: "automation", userId: null };
@@ -289,6 +300,59 @@ export async function listInventory(filters: { kind?: string; status?: string; c
   const reservedFor = filters.reservedFor?.trim() ?? "";
   if (!reservedFor) return items;
   return items.filter((item) => noteHasWorkOrder(item.notes, reservedFor));
+}
+
+export async function lookupReservedOrders(items: InventoryItem[]): Promise<ReservedOrderLookup[]> {
+  const workOrders = [...new Set(items.flatMap((item) => reservationNotesFor(item).map((note) => note.workOrder)))];
+  if (!workOrders.length) return [];
+  const rows = await all<{
+    id: string;
+    work_order_number: string | null;
+    invoice_number: string | null;
+    customer_name: string;
+    archived: number;
+    list_name: string;
+    list_kind: string;
+  }>(
+    `select cards.id, cards.work_order_number, cards.invoice_number, cards.customer_name, cards.archived,
+            lists.name as list_name, lists.kind as list_kind
+     from cards
+     join lists on lists.id = cards.list_id
+     where cards.work_order_number is not null`,
+  );
+  const wanted = new Set(workOrders);
+  const best = new Map<string, ReservedOrderLookup>();
+  for (const row of rows) {
+    const workOrder = (row.work_order_number ?? "").trim();
+    if (!wanted.has(workOrder)) continue;
+    const archived = Number(row.archived) === 1;
+    const active = isActiveWorkOrder(row.list_kind, archived);
+    const next: ReservedOrderLookup = {
+      workOrder,
+      invoice: row.invoice_number,
+      customer: row.customer_name,
+      listName: row.list_name,
+      listKind: row.list_kind,
+      archived,
+      active,
+      cardId: row.id,
+    };
+    const current = best.get(workOrder);
+    if (!current || (!current.active && next.active)) best.set(workOrder, next);
+  }
+  return workOrders.map(
+    (workOrder) =>
+      best.get(workOrder) ?? {
+        workOrder,
+        invoice: null,
+        customer: null,
+        listName: null,
+        listKind: null,
+        archived: false,
+        active: false,
+        cardId: null,
+      },
+  );
 }
 
 export async function getInventoryItem(id: string): Promise<InventoryItem> {

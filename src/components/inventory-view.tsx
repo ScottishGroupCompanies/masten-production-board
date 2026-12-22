@@ -26,13 +26,17 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  groupReservedInventory,
   inventoryItemMatches,
   inventoryNoteLines,
   inventorySizeText,
   isReservationNoteLine,
+  reservedPieceCount,
   type InventoryItem,
   type InventoryKind,
   type InventoryWrite,
+  type ReservedGroup,
+  type ReservedOrderLookup,
 } from "@/lib/inventory-model";
 
 const MAT_VENDORS = ["Crescent", "Bainbridge", "Artique"];
@@ -106,10 +110,19 @@ function writeFrom(draft: Draft): InventoryWrite {
   };
 }
 
-export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canEdit: boolean }) {
+export function InventoryView({
+  items,
+  orders,
+  canEdit,
+}: {
+  items: InventoryItem[];
+  orders: ReservedOrderLookup[];
+  canEdit: boolean;
+}) {
   const [kind, setKind] = useState<InventoryKind>("mat");
   const [query, setQuery] = useState("");
   const [showUsed, setShowUsed] = useState(false);
+  const [reservedView, setReservedView] = useState(false);
   const [editor, setEditor] = useState<Draft | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [using, setUsing] = useState<InventoryItem | null>(null);
@@ -126,6 +139,9 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
   const mats = items.filter((item) => item.kind === "mat" && item.status === "in_stock").length;
   const fillets = items.filter((item) => item.kind === "fillet" && item.status === "in_stock").length;
   const printItems = items.filter((item) => item.kind === kind && (showUsed || item.status === "in_stock"));
+  const reservedGroups = useMemo(() => groupReservedInventory(items, orders, query), [items, orders, query]);
+  const reservedCount = reservedPieceCount(reservedGroups);
+  const reservedTotal = reservedPieceCount(groupReservedInventory(items, orders));
 
   return (
     <div className="h-full overflow-y-auto print:h-auto print:overflow-visible">
@@ -179,7 +195,13 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={kind === "mat" ? "Mat code, vendor, or size" : "Fillet number, color, or location"}
+                placeholder={
+                  reservedView
+                    ? "W.O., customer, code, or note"
+                    : kind === "mat"
+                      ? "Mat code, vendor, or size"
+                      : "Fillet number, color, or location"
+                }
                 aria-label="Search inventory"
                 className="h-11 min-h-11 max-w-xl"
               />
@@ -188,7 +210,37 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
                 Show used
               </label>
             </div>
-            <TabsContent value="mat" className="mt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {reservedView ? (
+                <Button type="button" variant="outline" className="h-11" onClick={() => setReservedView(false)}>
+                  Back to full inventory
+                </Button>
+              ) : (
+                <Button type="button" className="h-11" onClick={() => setReservedView(true)}>
+                  Reserved Mats ({reservedTotal})
+                </Button>
+              )}
+              {reservedView ? (
+                <p className="text-sm font-medium text-zinc-800">
+                  {reservedCount} reserved piece{reservedCount === 1 ? "" : "s"} · {reservedGroups.length} work order
+                  {reservedGroups.length === 1 ? "" : "s"}
+                </p>
+              ) : null}
+            </div>
+            {reservedView ? (
+              <ReservedList
+                groups={reservedGroups}
+                query={query}
+                canEdit={canEdit}
+                onEdit={(item) => {
+                  setEditingId(item.id);
+                  setEditor(draftFrom(item));
+                }}
+                onUse={setUsing}
+                onDelete={setDeleting}
+              />
+            ) : null}
+            <TabsContent value="mat" className={`mt-4 ${reservedView ? "hidden" : ""}`}>
               <InventoryList
                 items={visible}
                 kind="mat"
@@ -202,7 +254,7 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
                 onDelete={setDeleting}
               />
             </TabsContent>
-            <TabsContent value="fillet" className="mt-4">
+            <TabsContent value="fillet" className={`mt-4 ${reservedView ? "hidden" : ""}`}>
               <InventoryList
                 items={visible}
                 kind="fillet"
@@ -220,6 +272,10 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
         </div>
 
         <div className="print-only mt-4 hidden">
+          {reservedView ? (
+            <ReservedPrint groups={reservedGroups} />
+          ) : (
+            <>
           <h1 className="text-2xl font-semibold">{kind === "mat" ? "Mat inventory" : "Fillet inventory"}</h1>
           <p className="mt-1 text-sm">{printItems.length} pieces</p>
           <table className="print-table mt-4 w-full border-collapse text-left text-xs">
@@ -248,6 +304,8 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
               ))}
             </tbody>
           </table>
+            </>
+          )}
         </div>
       </div>
 
@@ -271,6 +329,131 @@ export function InventoryView({ items, canEdit }: { items: InventoryItem[]; canE
       <UseDialog item={using} onClose={() => setUsing(null)} />
       <DeleteDialog item={deleting} onClose={() => setDeleting(null)} />
     </div>
+  );
+}
+
+function ReservedList({
+  groups,
+  query,
+  canEdit,
+  onEdit,
+  onUse,
+  onDelete,
+}: {
+  groups: ReservedGroup[];
+  query: string;
+  canEdit: boolean;
+  onEdit: (item: InventoryItem) => void;
+  onUse: (item: InventoryItem) => void;
+  onDelete: (item: InventoryItem) => void;
+}) {
+  if (groups.length === 0) {
+    return (
+      <p className="mt-4 rounded-xl border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+        {query.trim() ? "No reserved piece matches that search." : "No mats or fillets are reserved for an order."}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-4 space-y-4">
+      {groups.map((group) => (
+        <section key={group.workOrder} className="overflow-hidden rounded-xl border bg-card">
+          <header className="border-b bg-[#f7f3ea] px-4 py-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-2xl font-semibold leading-snug">W.O. {group.workOrder}</h2>
+                <p className="text-sm text-zinc-700">
+                  {group.invoice ? `Inv ${group.invoice}` : "No invoice"}
+                  {group.customer ? ` · ${group.customer}` : ""}
+                  {group.listName ? ` · ${group.listName}` : ""}
+                </p>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {group.pieces.length} piece{group.pieces.length === 1 ? "" : "s"}
+              </p>
+            </div>
+            {group.staleHint ? <p className="mt-2 text-sm font-medium text-amber-800">{group.staleHint}</p> : null}
+          </header>
+          <div className="divide-y">
+            {group.pieces.map((piece) => (
+              <div key={`${group.workOrder}-${piece.item.id}`} className="space-y-2 px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      {piece.item.code}
+                      <span className="ml-2 font-normal text-zinc-600">
+                        {piece.item.kind === "mat" ? "Mat" : "Fillet"} · {piece.item.vendor}
+                      </span>
+                    </p>
+                    <p className="text-zinc-600">
+                      {inventorySizeText(piece.item)}
+                      {piece.item.location ? ` · ${piece.item.location}` : ""}
+                    </p>
+                    <p className="mt-1 inline-flex max-w-full rounded-md bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-950">
+                      {piece.note.line}
+                    </p>
+                    {piece.conflict ? (
+                      <p className="mt-1 text-sm font-medium text-amber-800">Possible conflict · reserved for more than one W.O.</p>
+                    ) : null}
+                  </div>
+                  <ItemActions item={piece.item} canEdit={canEdit} onEdit={onEdit} onUse={onUse} onDelete={onDelete} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ReservedPrint({ groups }: { groups: ReservedGroup[] }) {
+  const count = reservedPieceCount(groups);
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">Reserved mats pull sheet</h1>
+      <p className="mt-1 text-sm">
+        {count} reserved piece{count === 1 ? "" : "s"} · {groups.length} work order{groups.length === 1 ? "" : "s"}
+      </p>
+      {groups.map((group) => (
+        <section key={`print-${group.workOrder}`} className="mt-4">
+          <h2 className="text-lg font-semibold">
+            W.O. {group.workOrder}
+            {group.invoice ? ` · Inv ${group.invoice}` : ""}
+            {group.customer ? ` · ${group.customer}` : ""}
+            {group.listName ? ` · ${group.listName}` : ""}
+          </h2>
+          {group.staleHint ? <p className="text-sm">{group.staleHint}</p> : null}
+          <table className="print-table mt-2 w-full border-collapse text-left text-xs">
+            <thead>
+              <tr>
+                <th>Kind</th>
+                <th>Code</th>
+                <th>Vendor</th>
+                <th>Size</th>
+                <th>Location</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {group.pieces.map((piece) => (
+                <tr key={`print-${group.workOrder}-${piece.item.id}`}>
+                  <td>{piece.item.kind === "mat" ? "Mat" : "Fillet"}</td>
+                  <td>{piece.item.code}</td>
+                  <td>{piece.item.vendor}</td>
+                  <td>{inventorySizeText(piece.item)}</td>
+                  <td>{piece.item.location || "—"}</td>
+                  <td>
+                    {piece.note.line}
+                    {piece.conflict ? " · Possible conflict" : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+    </>
   );
 }
 
