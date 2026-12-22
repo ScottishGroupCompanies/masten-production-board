@@ -231,6 +231,140 @@ export function removeReservationNote(notes: string, workOrder: string): string 
     .join("\n");
 }
 
+export type ReservationNote = {
+  workOrder: string;
+  invoice: string;
+  customer: string;
+  line: string;
+};
+
+export type ReservedOrderLookup = {
+  workOrder: string;
+  invoice: string | null;
+  customer: string | null;
+  listName: string | null;
+  listKind: string | null;
+  archived: boolean;
+  active: boolean;
+  cardId: string | null;
+};
+
+export type ReservedPiece = {
+  item: InventoryItem;
+  note: ReservationNote;
+  conflict: boolean;
+};
+
+export type ReservedGroup = {
+  workOrder: string;
+  invoice: string;
+  customer: string;
+  listName: string | null;
+  active: boolean;
+  staleHint: string | null;
+  pieces: ReservedPiece[];
+};
+
+export function parseReservationNote(line: string): ReservationNote | null {
+  const text = line.trim();
+  if (!isReservationNoteLine(text)) return null;
+  const match = text.match(/^For W\.O\.\s*([A-Za-z0-9-]+)\s*,\s*Inv\.?\s*([^,]+)\s*,\s*(.+)$/i);
+  if (!match) {
+    const workOrder = text.replace(/^For W\.O\.\s*/i, "").split(/[,\s]/)[0]?.trim() ?? "";
+    if (!workOrder) return null;
+    return { workOrder, invoice: "", customer: "", line: text };
+  }
+  const customer = match[3].replace(/\s+\(added\b.*$/i, "").trim();
+  return {
+    workOrder: match[1].trim(),
+    invoice: match[2].trim(),
+    customer,
+    line: text,
+  };
+}
+
+export function reservationNotesFor(item: InventoryItem): ReservationNote[] {
+  if (item.status === "used") return [];
+  const notes: ReservationNote[] = [];
+  const seen = new Set<string>();
+  for (const line of inventoryNoteLines(item.notes)) {
+    const parsed = parseReservationNote(line);
+    if (!parsed || seen.has(parsed.workOrder)) continue;
+    seen.add(parsed.workOrder);
+    notes.push(parsed);
+  }
+  return notes;
+}
+
+function workOrderSortValue(workOrder: string): number {
+  const digits = workOrder.replace(/\D/g, "");
+  return digits ? Number(digits) : 0;
+}
+
+export function groupReservedInventory(
+  items: InventoryItem[],
+  orders: ReservedOrderLookup[] = [],
+  query = "",
+): ReservedGroup[] {
+  const orderByWo = new Map(orders.map((order) => [order.workOrder, order]));
+  const groups = new Map<string, ReservedGroup>();
+  for (const item of items) {
+    const notes = reservationNotesFor(item);
+    if (!notes.length) continue;
+    const conflict = notes.length > 1;
+    for (const note of notes) {
+      const lookup = orderByWo.get(note.workOrder);
+      const invoice = lookup?.invoice || note.invoice;
+      const customer = lookup?.customer || note.customer;
+      const active = Boolean(lookup?.active);
+      const staleHint = !lookup?.cardId
+        ? "Order no longer active · no card"
+        : lookup.active
+          ? null
+          : lookup.archived
+            ? "Order no longer active · archived"
+            : `Order no longer active · ${lookup.listName || "done list"}`;
+      const group = groups.get(note.workOrder) ?? {
+        workOrder: note.workOrder,
+        invoice,
+        customer,
+        listName: lookup?.listName ?? null,
+        active,
+        staleHint,
+        pieces: [],
+      };
+      if (!group.invoice && invoice) group.invoice = invoice;
+      if (!group.customer && customer) group.customer = customer;
+      group.pieces.push({ item, note, conflict });
+      groups.set(note.workOrder, group);
+    }
+  }
+  const text = query.trim().toLowerCase();
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      pieces: group.pieces.filter((piece) => {
+        if (!text) return true;
+        return (
+          group.workOrder.toLowerCase().includes(text) ||
+          group.invoice.toLowerCase().includes(text) ||
+          group.customer.toLowerCase().includes(text) ||
+          piece.note.line.toLowerCase().includes(text) ||
+          piece.item.code.toLowerCase().includes(text) ||
+          piece.item.vendor.toLowerCase().includes(text) ||
+          piece.item.sizeLabel.toLowerCase().includes(text) ||
+          piece.item.location.toLowerCase().includes(text)
+        );
+      }),
+    }))
+    .filter((group) => group.pieces.length > 0)
+    .sort((a, b) => workOrderSortValue(b.workOrder) - workOrderSortValue(a.workOrder) || b.workOrder.localeCompare(a.workOrder));
+}
+
+export function reservedPieceCount(groups: ReservedGroup[]): number {
+  return groups.reduce((sum, group) => sum + group.pieces.length, 0);
+}
+
 export function inventoryItemMatches(item: InventoryItem, query: string): boolean {
   const text = query.trim().toLowerCase();
   if (!text) return true;
