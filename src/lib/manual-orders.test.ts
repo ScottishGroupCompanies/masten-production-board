@@ -30,6 +30,7 @@ describe("manual To Order lines", () => {
         sizeText: "32x40",
         quantity: "2",
         workOrderNumber: "26613",
+        customerName: "",
         note: "mis-cut reorder",
       },
     );

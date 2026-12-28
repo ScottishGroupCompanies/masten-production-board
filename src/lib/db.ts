@@ -402,6 +402,7 @@ CREATE TABLE IF NOT EXISTS manual_order_lines (
   size_text TEXT NOT NULL DEFAULT '',
   quantity TEXT NOT NULL DEFAULT '',
   work_order_number TEXT NOT NULL DEFAULT '',
+  customer_name TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   stock_status TEXT NOT NULL DEFAULT 'not_in_stock',
   prior_status TEXT,
@@ -501,6 +502,7 @@ CREATE TABLE IF NOT EXISTS manual_order_lines (
   size_text TEXT NOT NULL DEFAULT '',
   quantity TEXT NOT NULL DEFAULT '',
   work_order_number TEXT NOT NULL DEFAULT '',
+  customer_name TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   stock_status TEXT NOT NULL DEFAULT 'not_in_stock',
   prior_status TEXT,
@@ -553,6 +555,7 @@ export async function migrate(): Promise<void> {
   // Existing databases already have SCHEMA applied. Create manual To Order lines
   // even when CREATE TABLE IF NOT EXISTS was recorded under an older setup.
   await execScript(MANUAL_ORDER_LINES);
+  await addColumnIfMissing("manual_order_lines", "customer_name", "customer_name TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_cell", "phone_cell TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_home", "phone_home TEXT NOT NULL DEFAULT ''");

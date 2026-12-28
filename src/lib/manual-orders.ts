@@ -15,6 +15,7 @@ export type ManualOrderWrite = {
   sizeText?: string;
   quantity?: string;
   workOrderNumber?: string;
+  customerName?: string;
   note?: string;
 };
 
@@ -26,6 +27,7 @@ export type ManualOrderRow = {
   size_text: string;
   quantity: string;
   work_order_number: string;
+  customer_name: string;
   note: string;
   stock_status: string;
   ordered_by: string | null;
@@ -48,6 +50,7 @@ export function normalizeManualOrder(input: ManualOrderWrite): {
   sizeText: string;
   quantity: string;
   workOrderNumber: string;
+  customerName: string;
   note: string;
 } {
   const kind = parseManualOrderKind(input.kind);
@@ -62,6 +65,7 @@ export function normalizeManualOrder(input: ManualOrderWrite): {
     sizeText: input.sizeText?.trim() ?? "",
     quantity: input.quantity?.trim() ?? "",
     workOrderNumber: input.workOrderNumber?.trim() ?? "",
+    customerName: input.customerName?.trim() ?? "",
     note: input.note?.trim() ?? "",
   };
 }
@@ -76,9 +80,9 @@ export async function createManualOrderLine(input: ManualOrderWrite, actor: Acto
   const now = new Date().toISOString();
   await run(
     `insert into manual_order_lines (
-       id, kind, item_code, vendor, size_text, quantity, work_order_number, note,
+       id, kind, item_code, vendor, size_text, quantity, work_order_number, customer_name, note,
        stock_status, created_by, created_by_user_id, created_at, updated_at
-     ) values (?, ?, ?, ?, ?, ?, ?, ?, 'not_in_stock', ?, ?, ?, ?)`,
+     ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_in_stock', ?, ?, ?, ?)`,
     [
       id,
       row.kind,
@@ -87,6 +91,7 @@ export async function createManualOrderLine(input: ManualOrderWrite, actor: Acto
       row.sizeText,
       row.quantity,
       row.workOrderNumber,
+      row.customerName,
       row.note,
       actor.name,
       actor.userId,
@@ -99,7 +104,7 @@ export async function createManualOrderLine(input: ManualOrderWrite, actor: Acto
 
 export async function listManualOrderLines(): Promise<ManualOrderRow[]> {
   return all<ManualOrderRow>(
-    `select id, kind, item_code, vendor, size_text, quantity, work_order_number, note,
+    `select id, kind, item_code, vendor, size_text, quantity, work_order_number, customer_name, note,
             stock_status, ordered_by, ordered_at
      from manual_order_lines
      where stock_status in ('not_in_stock', 'ordered')
@@ -109,7 +114,7 @@ export async function listManualOrderLines(): Promise<ManualOrderRow[]> {
 
 export async function toggleManualOrderLine(id: string, actor: Actor): Promise<void> {
   const line = await get<ManualOrderRow & { prior_status: string | null }>(
-    "select id, kind, item_code, vendor, size_text, quantity, work_order_number, note, stock_status, prior_status, ordered_by, ordered_at from manual_order_lines where id = ?",
+    "select id, kind, item_code, vendor, size_text, quantity, work_order_number, customer_name, note, stock_status, prior_status, ordered_by, ordered_at from manual_order_lines where id = ?",
     [id],
   );
   if (!line) throw new CardError("Manual order line not found.", 404);
@@ -131,6 +136,20 @@ export async function removeManualOrderLine(id: string): Promise<void> {
   const line = await get<{ id: string }>("select id from manual_order_lines where id = ?", [id]);
   if (!line) throw new CardError("Manual order line not found.", 404);
   await run("delete from manual_order_lines where id = ?", [id]);
+}
+
+export async function lookupWorkOrderCustomer(workOrderNumber: string): Promise<string | null> {
+  const workOrder = workOrderNumber.trim();
+  if (!workOrder) return null;
+  const card = await get<{ customer_name: string }>(
+    `select cards.customer_name
+     from cards join lists on lists.id = cards.list_id
+     where cards.work_order_number = ? and cards.archived = 0 and lists.kind = 'production'
+     order by cards.piece_index
+     limit 1`,
+    [workOrder],
+  );
+  return card?.customer_name?.trim() || null;
 }
 
 export function manualOrderSize(sizeText: string, quantity: string): string {

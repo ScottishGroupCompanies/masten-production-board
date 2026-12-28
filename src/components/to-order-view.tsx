@@ -14,6 +14,7 @@ import type { InStockLine, OrderLine } from "@/lib/board-types";
 import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { boardCardHref } from "@/lib/card-navigation";
+import { canonicalVendorName, vendorMatchKey, vendorSuggestions } from "@/lib/vendor-aliases";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
@@ -144,7 +145,11 @@ export function ToOrderView({
         )}
         </div>
         <InStockSection lines={inStock} query={query} canEdit={canEdit} />
-        <ManualOrderDialog open={adding} onClose={() => setAdding(false)} />
+        <ManualOrderDialog
+          open={adding}
+          onClose={() => setAdding(false)}
+          vendors={vendorSuggestions([...lines, ...inStock].map((line) => line.vendor))}
+        />
       </div>
     </div>
   );
@@ -161,9 +166,9 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
           </p>
           <p className="text-zinc-600">{line.kindLabel} · order {line.orderSize}</p>
           {line.cardId ? (
-            <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
+            <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
           ) : (
-            <p>{line.customerName}</p>
+            <p className="font-medium">{line.customerName}</p>
           )}
           <p className="leading-snug text-zinc-600">
             {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
@@ -195,9 +200,9 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
       <td className="px-4 py-3 font-medium">{line.orderSize}</td>
       <td className="px-4 py-3">
         {line.cardId ? (
-          <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
+          <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
         ) : (
-          <span>{line.customerName}</span>
+          <span className="font-medium">{line.customerName}</span>
         )}
         <div className="text-sm leading-snug text-zinc-600">
           {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
@@ -349,18 +354,22 @@ function filterOrderLines(lines: OrderLine[], query: string): OrderLine[] {
 function groupLines(lines: OrderLine[]) {
   const map = new Map<string, OrderLine[]>();
   for (const line of lines) {
-    const bucket = map.get(line.vendor) ?? [];
+    const key = vendorMatchKey(line.vendor) || line.vendor;
+    const bucket = map.get(key) ?? [];
     bucket.push(line);
-    map.set(line.vendor, bucket);
+    map.set(key, bucket);
   }
   return [...map.entries()]
+    .map(([, group]) => ({
+      vendor: canonicalVendorName(group[0]?.vendor ?? "", group.map((line) => line.vendor)),
+      lines: group,
+    }))
     .sort((a, b) => {
-      const ai = VENDOR_ORDER.indexOf(a[0]);
-      const bi = VENDOR_ORDER.indexOf(b[0]);
-      if (ai === -1 && bi === -1) return a[0].localeCompare(b[0]);
+      const ai = VENDOR_ORDER.indexOf(a.vendor);
+      const bi = VENDOR_ORDER.indexOf(b.vendor);
+      if (ai === -1 && bi === -1) return a.vendor.localeCompare(b.vendor);
       if (ai === -1) return 1;
       if (bi === -1) return -1;
       return ai - bi;
-    })
-    .map(([vendor, group]) => ({ vendor, lines: group }));
+    });
 }

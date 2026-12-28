@@ -11,6 +11,7 @@ import { boardCardHref } from "@/lib/card-navigation";
 import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { unpulledCount } from "@/lib/in-stock";
+import { canonicalVendorName } from "@/lib/vendor-aliases";
 
 export function InStockSection({
   lines,
@@ -66,7 +67,7 @@ export function InStockSection({
           </header>
           <div className="divide-y lg:hidden print:hidden">
             {matched.map((line) => (
-              <InStockCard key={line.materialId} line={line} canEdit={canEdit} />
+              <InStockCard key={line.materialId} line={line} vendors={matched.map((item) => item.vendor)} canEdit={canEdit} />
             ))}
           </div>
           <div className="hidden overflow-x-auto lg:block print:hidden">
@@ -83,7 +84,7 @@ export function InStockSection({
               </thead>
               <tbody>
                 {matched.map((line) => (
-                  <InStockRow key={line.materialId} line={line} canEdit={canEdit} />
+                  <InStockRow key={line.materialId} line={line} vendors={matched.map((item) => item.vendor)} canEdit={canEdit} />
                 ))}
               </tbody>
             </table>
@@ -118,7 +119,7 @@ export function InStockSection({
               <tr key={`print-${line.materialId}`}>
                 <td>{line.pulled ? "Pulled" : "Unpulled"}</td>
                 <td>{line.itemCode}</td>
-                <td>{line.vendor}</td>
+                <td>{canonicalVendorName(line.vendor, lines.map((item) => item.vendor))}</td>
                 <td>{line.kindLabel}</td>
                 <td>{line.orderSize}</td>
                 <td>{line.inventoryHint ?? "—"}</td>
@@ -137,14 +138,14 @@ export function InStockSection({
   );
 }
 
-function InStockCard({ line, canEdit }: { line: InStockLine; canEdit: boolean }) {
+function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: string[]; canEdit: boolean }) {
   return (
     <div className={`space-y-2 px-4 py-3 text-sm ${line.pulled ? "bg-zinc-50" : ""}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-medium">{line.itemCode}</p>
           <p className="text-zinc-600">
-            {line.vendor} · {line.kindLabel} · {line.orderSize}
+            {canonicalVendorName(line.vendor, vendors)} · {line.kindLabel} · {line.orderSize}
           </p>
           {line.inventoryHint ? <p className="text-zinc-600">Inventory: {line.inventoryHint}</p> : null}
           {line.shareNote ? <p className="font-medium text-sky-900">{line.shareNote}</p> : null}
@@ -170,13 +171,13 @@ function InStockCard({ line, canEdit }: { line: InStockLine; canEdit: boolean })
   );
 }
 
-function InStockRow({ line, canEdit }: { line: InStockLine; canEdit: boolean }) {
+function InStockRow({ line, vendors, canEdit }: { line: InStockLine; vendors: string[]; canEdit: boolean }) {
   return (
     <tr className={`border-t ${line.pulled ? "bg-zinc-50 text-zinc-600" : ""}`}>
       <td className="whitespace-nowrap px-4 py-3 font-medium">{line.itemCode}</td>
       <td className="px-4 py-3">
         {line.kindLabel}
-        <div className="text-sm text-zinc-600">{line.vendor}</div>
+        <div className="text-sm text-zinc-600">{canonicalVendorName(line.vendor, vendors)}</div>
         {line.inventoryHint ? <div className="text-sm text-zinc-600">Inventory: {line.inventoryHint}</div> : null}
         {line.shareNote ? <div className="text-sm font-medium text-sky-900">{line.shareNote}</div> : null}
         {line.sbMatNote ? <div className="text-sm font-medium text-amber-900">{line.sbMatNote}</div> : null}

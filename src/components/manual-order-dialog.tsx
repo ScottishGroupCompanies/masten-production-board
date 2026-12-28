@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { addManualOrder } from "@/app/actions";
+import { addManualOrder, lookupManualOrderCustomer } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,14 +24,37 @@ const empty = {
   vendor: "",
   sizeText: "",
   quantity: "",
+  customerName: "",
   workOrderNumber: "",
   note: "",
 };
 
-export function ManualOrderDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ManualOrderDialog({
+  open,
+  onClose,
+  vendors,
+}: {
+  open: boolean;
+  onClose: () => void;
+  vendors: string[];
+}) {
   const router = useRouter();
   const [form, setForm] = useState(empty);
+  const [customerTouched, setCustomerTouched] = useState(false);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!open) return;
+    const workOrder = form.workOrderNumber.trim();
+    if (!workOrder || customerTouched) return;
+    const handle = window.setTimeout(() => {
+      void lookupManualOrderCustomer(workOrder).then((result) => {
+        if (!result.ok || !result.customerName) return;
+        setForm((current) => (current.workOrderNumber.trim() === workOrder ? { ...current, customerName: result.customerName ?? "" } : current));
+      });
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [open, form.workOrderNumber, customerTouched]);
 
   return (
     <Dialog
@@ -39,6 +62,7 @@ export function ManualOrderDialog({ open, onClose }: { open: boolean; onClose: (
       onOpenChange={(next) => {
         if (!next) {
           setForm(empty);
+          setCustomerTouched(false);
           onClose();
         }
       }}
@@ -62,6 +86,7 @@ export function ManualOrderDialog({ open, onClose }: { open: boolean; onClose: (
               }
               toast.success("Added to To Order");
               setForm(empty);
+              setCustomerTouched(false);
               onClose();
               router.refresh();
             });
@@ -83,11 +108,34 @@ export function ManualOrderDialog({ open, onClose }: { open: boolean; onClose: (
             </select>
           </label>
           <Field id="manual-code" label="Code" value={form.itemCode} onChange={(itemCode) => setForm({ ...form, itemCode })} required />
-          <Field id="manual-vendor" label="Vendor" value={form.vendor} onChange={(vendor) => setForm({ ...form, vendor })} />
+          <label className="space-y-1.5">
+            <Label htmlFor="manual-vendor">Vendor</Label>
+            <Input
+              id="manual-vendor"
+              list="manual-vendor-options"
+              value={form.vendor}
+              onChange={(event) => setForm({ ...form, vendor: event.target.value })}
+              className="h-11"
+            />
+            <datalist id="manual-vendor-options">
+              {vendors.map((vendor) => (
+                <option key={vendor} value={vendor} />
+              ))}
+            </datalist>
+          </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field id="manual-size" label="Size or length" value={form.sizeText} onChange={(sizeText) => setForm({ ...form, sizeText })} />
             <Field id="manual-qty" label="Qty" value={form.quantity} onChange={(quantity) => setForm({ ...form, quantity })} />
           </div>
+          <Field
+            id="manual-customer"
+            label="Customer name"
+            value={form.customerName}
+            onChange={(customerName) => {
+              setCustomerTouched(true);
+              setForm({ ...form, customerName });
+            }}
+          />
           <Field
             id="manual-wo"
             label="Work order"
