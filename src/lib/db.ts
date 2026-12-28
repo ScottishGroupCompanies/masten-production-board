@@ -272,6 +272,7 @@ CREATE TABLE IF NOT EXISTS cards (
   lifesaver_status_after TEXT,
   lifesaver_synced_at TEXT,
   lifesaver_synced_direction TEXT,
+  sb_mat INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -517,6 +518,7 @@ export async function migrate(): Promise<void> {
   await addColumnIfMissing("cards", "lifesaver_status_after", "lifesaver_status_after TEXT");
   await addColumnIfMissing("cards", "lifesaver_synced_at", "lifesaver_synced_at TEXT");
   await addColumnIfMissing("cards", "lifesaver_synced_direction", "lifesaver_synced_direction TEXT");
+  await addColumnIfMissing("cards", "sb_mat", "sb_mat INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("notes", "external_id", "external_id TEXT");
   await addColumnIfMissing("material_lines", "prior_status", "prior_status TEXT");
   await addColumnIfMissing("material_lines", "ordered_by", "ordered_by TEXT");

@@ -66,6 +66,7 @@ export type CardDetail = BoardCard & {
   connectedOrders: string;
   additionalContact: string;
   workingNotes: string;
+  sbMat: boolean;
   customerRecordId: string | null;
   customerRecordName: string | null;
   fields: { id: string; name: string; value: string; options: string[] }[];
@@ -100,6 +101,8 @@ export type OrderLine = {
   title: string;
   orderedBy: string | null;
   orderedAt: string | null;
+  shareNote: string | null;
+  sbMatNote: string | null;
 };
 
 /** In Stock mat or fillet on an active order, with the shop pull mark. */
@@ -140,6 +143,8 @@ export type CardInput = {
   connectedOrders?: string;
   additionalContact?: string;
   customerRecordId?: string | null;
+  /** Shadowbox mat charge. Omit to leave the stored flag unchanged. */
+  sbMat?: boolean;
   labelNames?: string[];
   assigneeEmails?: string[];
   customFields?: Record<string, string>;

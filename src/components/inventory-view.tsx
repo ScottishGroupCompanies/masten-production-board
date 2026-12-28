@@ -395,6 +395,8 @@ function ReservedList({
                     {piece.conflict ? (
                       <p className="mt-1 text-sm font-medium text-amber-800">Possible conflict · reserved for more than one W.O.</p>
                     ) : null}
+                    {piece.item.shareNote ? <p className="mt-1 text-sm font-medium text-sky-900">{piece.item.shareNote}</p> : null}
+                    {piece.item.sbMatNote ? <p className="mt-1 text-sm font-medium text-amber-900">{piece.item.sbMatNote}</p> : null}
                   </div>
                   <ItemActions item={piece.item} canEdit={canEdit} onEdit={onEdit} onUse={onUse} onDelete={onDelete} />
                 </div>
@@ -544,6 +546,8 @@ function InventoryCard({
           <Availability item={item} />
           {item.usedFor ? <p className="text-zinc-600">{item.usedFor}</p> : null}
           <NoteLines notes={item.notes} />
+          {item.shareNote ? <p className="text-sm font-medium text-sky-900">{item.shareNote}</p> : null}
+          {item.sbMatNote ? <p className="text-sm font-medium text-amber-900">{item.sbMatNote}</p> : null}
         </div>
       </div>
       <ItemActions item={item} canEdit={canEdit} onEdit={onEdit} onUse={onUse} onDelete={onDelete} />
@@ -580,7 +584,9 @@ function InventoryRow({
       <td className="px-4 py-3 text-sm text-zinc-600">
         {item.usedFor ? <p>{item.usedFor}</p> : null}
         <NoteLines notes={item.notes} />
-        {!item.usedFor && !item.notes ? "—" : null}
+        {item.shareNote ? <p className="font-medium text-sky-900">{item.shareNote}</p> : null}
+        {item.sbMatNote ? <p className="font-medium text-amber-900">{item.sbMatNote}</p> : null}
+        {!item.usedFor && !item.notes && !item.shareNote && !item.sbMatNote ? "—" : null}
       </td>
       {canEdit ? (
         <td className="px-4 py-3 text-right">

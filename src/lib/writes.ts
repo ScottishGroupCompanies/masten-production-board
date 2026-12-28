@@ -206,14 +206,14 @@ export async function createWorkCard(input: CardInput, actor: Actor) {
         `insert into cards (
           id, list_id, position, archived, customer_name, phone, phone_cell, phone_home, phone_work, email, work_order_number, invoice_number,
           piece_index, piece_count, size, due_date, start_date, shared_mats, art_description, art_location,
-          art_condition, connected_orders, additional_contact, customer_record_id, created_at, updated_at
-        ) values (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          art_condition, connected_orders, additional_contact, customer_record_id, sb_mat, created_at, updated_at
+        ) values (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id, list.id, Number(positionRow[0]?.position ?? 0) + 1000, input.customerName.trim(), contact.phone, contact.cell, contact.home, contact.work, contact.email,
           workOrder, input.invoiceNumber?.trim() || null, pieceIndex, pieceCount, size,
           input.dueDate || null, input.startDate || shopDateDefault(input.startDate), input.sharedMats ?? "",
           input.artDescription ?? "", input.artLocation ?? "", input.artCondition ?? "", input.connectedOrders ?? "",
-          contact.additional, input.customerRecordId || null, now, now,
+          contact.additional, input.customerRecordId || null, input.sbMat ? 1 : 0, now, now,
         ],
       );
       await writeChildren(tx, id, labels, assignees, fields, materials);
@@ -234,6 +234,22 @@ export async function createWorkCard(input: CardInput, actor: Actor) {
 
 function shopDateDefault(value: string | null | undefined) {
   return value || null;
+}
+
+export async function setCardSbMat(id: string, sbMat: boolean, actor: Actor) {
+  const card = await get<{ id: string; customer_name: string }>("select id, customer_name from cards where id = ?", [id]);
+  if (!card) throw new CardError("Card not found.", 404);
+  const now = new Date().toISOString();
+  await transaction(async (tx) => {
+    await tx.run("update cards set sb_mat = ?, updated_at = ? where id = ?", [sbMat ? 1 : 0, now, id]);
+    await activity(
+      tx,
+      id,
+      actor,
+      "updated",
+      sbMat ? `${actor.name} marked an SB Mat charge on this order.` : `${actor.name} cleared the SB Mat charge on this order.`,
+    );
+  });
 }
 
 /** Write start and due dates without touching the rest of the card. */
@@ -285,7 +301,7 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
         invoice_number: string | null; piece_index: number | null; piece_count: number | null; size: string;
         due_date: string | null; start_date: string | null; shared_mats: string; art_description: string;
         art_location: string; art_condition: string; connected_orders: string; additional_contact: string;
-        customer_record_id: string | null;
+        customer_record_id: string | null; sb_mat: number | null;
       }>(
         "select cards.*, lists.name as list_name from cards join lists on lists.id = cards.list_id where cards.id = ?",
         [id],
@@ -338,7 +354,7 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
       await tx.run(
         `update cards set list_id = ?, customer_name = ?, phone = ?, phone_cell = ?, phone_home = ?, phone_work = ?, email = ?, work_order_number = ?, invoice_number = ?,
          piece_index = ?, piece_count = ?, size = ?, due_date = ?, start_date = ?, shared_mats = ?, art_description = ?,
-         art_location = ?, art_condition = ?, connected_orders = ?, additional_contact = ?, customer_record_id = ?, updated_at = ?
+         art_location = ?, art_condition = ?, connected_orders = ?, additional_contact = ?, customer_record_id = ?, sb_mat = ?, updated_at = ?
          where id = ?`,
         [
           listId, input.customerName.trim(), contact.phone, contact.cell, contact.home, contact.work, contact.email, workOrder,
@@ -349,6 +365,7 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
           input.artLocation ?? card.art_location, input.artCondition ?? card.art_condition,
           input.connectedOrders ?? card.connected_orders, contact.additional,
           input.customerRecordId === undefined ? card.customer_record_id : input.customerRecordId || null,
+          input.sbMat === undefined ? Number(card.sb_mat ?? 0) : input.sbMat ? 1 : 0,
           new Date().toISOString(), id,
         ],
       );

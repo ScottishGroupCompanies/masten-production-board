@@ -105,6 +105,7 @@ export function InStockSection({
               <th>Kind</th>
               <th>Size</th>
               <th>Inventory</th>
+              <th>Notes</th>
               <th>W.O.</th>
               <th>Invoice</th>
               <th>Customer</th>
@@ -121,6 +122,7 @@ export function InStockSection({
                 <td>{line.kindLabel}</td>
                 <td>{line.orderSize}</td>
                 <td>{line.inventoryHint ?? "—"}</td>
+                <td>{[line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
                 <td>{line.workOrderNumber ?? "—"}</td>
                 <td>{line.invoiceNumber ?? "—"}</td>
                 <td>{line.customerName}</td>
@@ -145,6 +147,8 @@ function InStockCard({ line, canEdit }: { line: InStockLine; canEdit: boolean })
             {line.vendor} · {line.kindLabel} · {line.orderSize}
           </p>
           {line.inventoryHint ? <p className="text-zinc-600">Inventory: {line.inventoryHint}</p> : null}
+          {line.shareNote ? <p className="font-medium text-sky-900">{line.shareNote}</p> : null}
+          {line.sbMatNote ? <p className="font-medium text-amber-900">{line.sbMatNote}</p> : null}
           <Link href={boardCardHref(line.cardId)} className="underline">
             {line.customerName}
           </Link>
@@ -174,6 +178,8 @@ function InStockRow({ line, canEdit }: { line: InStockLine; canEdit: boolean }) 
         {line.kindLabel}
         <div className="text-sm text-zinc-600">{line.vendor}</div>
         {line.inventoryHint ? <div className="text-sm text-zinc-600">Inventory: {line.inventoryHint}</div> : null}
+        {line.shareNote ? <div className="text-sm font-medium text-sky-900">{line.shareNote}</div> : null}
+        {line.sbMatNote ? <div className="text-sm font-medium text-amber-900">{line.sbMatNote}</div> : null}
       </td>
       <td className="px-4 py-3 font-medium">{line.orderSize}</td>
       <td className="px-4 py-3">

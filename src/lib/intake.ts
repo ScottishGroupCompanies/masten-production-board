@@ -60,6 +60,7 @@ const pieceSchema = z.object({
   customFields: z.record(z.string(), z.string()).optional(),
   materials: z.array(materialSchema).optional(),
   fillets: filletPayload.optional(),
+  sbMat: z.boolean().optional(),
 });
 
 const orderSchema = z.object({
@@ -97,6 +98,7 @@ const orderSchema = z.object({
   materials: z.array(materialSchema).optional(),
   fillets: filletPayload.optional(),
   pieces: z.array(pieceSchema).optional(),
+  sbMat: z.boolean().optional(),
 });
 
 type OrderBody = z.infer<typeof orderSchema>;
@@ -124,6 +126,7 @@ function piecesOf(body: OrderBody) {
           customFields: body.customFields,
           materials: body.materials,
           fillets: body.fillets,
+          sbMat: body.sbMat,
         },
       ];
   return source.map((piece, index) => ({
@@ -145,6 +148,7 @@ function piecesOf(body: OrderBody) {
     customFields: piece.customFields ?? body.customFields,
     materials: piece.materials ?? body.materials,
     fillets: piece.fillets === undefined ? body.fillets : piece.fillets,
+    sbMat: piece.sbMat === undefined ? body.sbMat : piece.sbMat,
   }));
 }
 
@@ -177,6 +181,7 @@ function toInput(body: OrderBody, piece: ReturnType<typeof piecesOf>[number], ex
     assigneeEmails: piece.assignees,
     customFields: folded.customFields,
     materials: folded.materials,
+    sbMat: piece.sbMat,
     replaceMaterials: Boolean(piece.materials || piece.fillets),
     listName: body.list,
     forceList: existing ? Boolean(body.forceList) : true,

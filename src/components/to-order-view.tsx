@@ -119,6 +119,7 @@ export function ToOrderView({
                         <th className="px-4 py-2 font-medium">Kind</th>
                         <th className="px-4 py-2 font-medium">Order size</th>
                         <th className="px-4 py-2 font-medium">Job</th>
+                        <th className="px-4 py-2 font-medium">Notes</th>
                         <th className="px-4 py-2 font-medium">Due</th>
                         <th className="px-4 py-2 font-medium" />
                       </tr>
@@ -155,6 +156,7 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
             {line.size ? ` · ${line.size}` : ""}
             {" · "}{line.listName}
           </p>
+          <MatNotes shareNote={line.shareNote} sbMatNote={line.sbMatNote} />
         </div>
         <p className={`shrink-0 ${line.overdue ? "font-semibold text-red-700" : "text-zinc-700"}`}>
           {line.dueDate ? formatShopDate(line.dueDate) : "No due date"}
@@ -181,6 +183,9 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
           {line.orderSize !== line.size && line.size ? ` · piece ${line.size}` : ""}
           {" · "}{line.listName}
         </div>
+      </td>
+      <td className="px-4 py-3">
+        <MatNotes shareNote={line.shareNote} sbMatNote={line.sbMatNote} />
       </td>
       <td className={`px-4 py-3 ${line.overdue ? "font-semibold text-red-700" : ""}`}>
         {line.dueDate ? formatShopDate(line.dueDate) : "—"}
@@ -250,6 +255,16 @@ function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedV
             {orderedView ? "Mark here" : "Mark ordered"}
           </Button>
         )}
+    </div>
+  );
+}
+
+function MatNotes({ shareNote, sbMatNote }: { shareNote: string | null; sbMatNote: string | null }) {
+  if (!shareNote && !sbMatNote) return <span className="text-sm text-zinc-500">—</span>;
+  return (
+    <div className="mt-1 space-y-1">
+      {shareNote ? <p className="text-sm font-medium text-sky-900">{shareNote}</p> : null}
+      {sbMatNote ? <p className="text-sm font-medium text-amber-900">{sbMatNote}</p> : null}
     </div>
   );
 }
