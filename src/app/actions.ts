@@ -92,6 +92,32 @@ export async function toggleOrdered(materialId: string, cardId: string) {
   return run(cardId, () => writes.toggleMaterialOrdered(materialId, { name: user.name, userId: user.id }));
 }
 
+export async function addManualOrder(input: {
+  kind: string;
+  itemCode: string;
+  vendor?: string;
+  sizeText?: string;
+  quantity?: string;
+  workOrderNumber?: string;
+  note?: string;
+}) {
+  const user = await requireWriter();
+  const { createManualOrderLine } = await import("@/lib/manual-orders");
+  return run(undefined, () => createManualOrderLine(input, { name: user.name, userId: user.id }).then(() => undefined));
+}
+
+export async function toggleManualOrdered(id: string) {
+  const user = await requireWriter();
+  const { toggleManualOrderLine } = await import("@/lib/manual-orders");
+  return run(undefined, () => toggleManualOrderLine(id, { name: user.name, userId: user.id }));
+}
+
+export async function removeManualOrder(id: string) {
+  const user = await requireWriter();
+  const { removeManualOrderLine } = await import("@/lib/manual-orders");
+  return run(undefined, () => removeManualOrderLine(id));
+}
+
 export async function toggleInStockPull(materialId: string, cardId: string) {
   const user = await requireWriter();
   return run(cardId, () => writes.toggleInStockPull(materialId, { name: user.name, userId: user.id }));

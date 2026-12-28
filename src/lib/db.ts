@@ -394,6 +394,25 @@ CREATE TABLE IF NOT EXISTS inventory_items (
 );
 CREATE INDEX IF NOT EXISTS inventory_items_kind_status ON inventory_items(kind, status);
 CREATE INDEX IF NOT EXISTS inventory_items_code_key ON inventory_items(code_key);
+CREATE TABLE IF NOT EXISTS manual_order_lines (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  item_code TEXT NOT NULL,
+  vendor TEXT NOT NULL DEFAULT '',
+  size_text TEXT NOT NULL DEFAULT '',
+  quantity TEXT NOT NULL DEFAULT '',
+  work_order_number TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  stock_status TEXT NOT NULL DEFAULT 'not_in_stock',
+  prior_status TEXT,
+  ordered_by TEXT,
+  ordered_at TEXT,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_by_user_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS manual_order_lines_status ON manual_order_lines(stock_status);
 CREATE TABLE IF NOT EXISTS lifesaver_status_events (
   id TEXT PRIMARY KEY,
   card_id TEXT NOT NULL,
@@ -470,6 +489,31 @@ CREATE INDEX IF NOT EXISTS inventory_items_kind_status ON inventory_items(kind, 
 CREATE INDEX IF NOT EXISTS inventory_items_code_key ON inventory_items(code_key);
 `;
 
+/** Migration `manual_order_lines`: materials staff add on To Order without a card line. */
+export const MANUAL_ORDER_LINES_MIGRATION = "manual_order_lines";
+
+const MANUAL_ORDER_LINES = `
+CREATE TABLE IF NOT EXISTS manual_order_lines (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  item_code TEXT NOT NULL,
+  vendor TEXT NOT NULL DEFAULT '',
+  size_text TEXT NOT NULL DEFAULT '',
+  quantity TEXT NOT NULL DEFAULT '',
+  work_order_number TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  stock_status TEXT NOT NULL DEFAULT 'not_in_stock',
+  prior_status TEXT,
+  ordered_by TEXT,
+  ordered_at TEXT,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_by_user_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS manual_order_lines_status ON manual_order_lines(stock_status);
+`;
+
 const IN_STOCK_PULLS = `
 CREATE TABLE IF NOT EXISTS in_stock_pulls (
   card_id TEXT NOT NULL,
@@ -506,6 +550,9 @@ export async function migrate(): Promise<void> {
   // Existing databases already have SCHEMA applied. Create inventory on migrate
   // even when CREATE TABLE IF NOT EXISTS in SCHEMA was recorded under an older setup.
   await execScript(INVENTORY_ITEMS);
+  // Existing databases already have SCHEMA applied. Create manual To Order lines
+  // even when CREATE TABLE IF NOT EXISTS was recorded under an older setup.
+  await execScript(MANUAL_ORDER_LINES);
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_cell", "phone_cell TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_home", "phone_home TEXT NOT NULL DEFAULT ''");
