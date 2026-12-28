@@ -11,6 +11,7 @@ import { isPullableKind, pullItemKey, pullRecordKey, sortInStockLines } from "./
 import { inventoryHintsForCodes } from "./inventory";
 import { MAT_KINDS, codeKey, isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
 import { cardHasSbMat, isMatKind, sbMatNoteForCard, shareMatNote, SB_MAT_NOTE } from "./mat-share";
+import { listManualOrderLines, manualOrderSize } from "./manual-orders";
 import type { InventoryItem } from "./inventory-model";
 import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type InStockLine, type MaterialView, type OrderLine } from "./board-types";
 
@@ -435,9 +436,8 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
   );
   const invoiceOrders = await workOrdersByInvoice(rows.map((row) => row.invoice_number));
   const matUses = await activeMatUseRows();
-  return {
-    today,
-    lines: rows.filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems)).map((row) => {
+  // One line per material row. Same code on two pieces stays two lines.
+  const lines = rows.filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems)).map((row) => {
       const shown = row.origin === TRELLO_ORIGIN
         ? { pieceIndex: row.piece_index, pieceCount: row.piece_count }
         : pieceForDisplay(
@@ -488,9 +488,91 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
             sharedMats: row.shared_mats,
           }))
         : null,
+      manual: false,
+      note: null,
     };
-    }),
-  };
+    });
+  const manual = await manualOrderLines(matUses, stems);
+  return { today, lines: [...lines, ...manual] };
+}
+
+async function manualOrderLines(
+  matUses: MatUseRow[],
+  stems: Awaited<ReturnType<typeof discontinuedStemSet>>,
+): Promise<OrderLine[]> {
+  const rows = await listManualOrderLines();
+  const workOrders = [...new Set(rows.map((row) => row.work_order_number.trim()).filter(Boolean))];
+  const linked = workOrders.length
+    ? await all<{
+        id: string;
+        customer_name: string;
+        work_order_number: string | null;
+        invoice_number: string | null;
+        sb_mat: number | null;
+        art_description: string;
+        working_notes: string | null;
+        shared_mats: string;
+        list_name: string;
+      }>(
+        `select cards.id, cards.customer_name, cards.work_order_number, cards.invoice_number,
+                cards.sb_mat, cards.art_description, cards.working_notes, cards.shared_mats, lists.name as list_name
+         from cards join lists on lists.id = cards.list_id
+         where cards.archived = 0 and lists.kind = 'production'
+           and cards.work_order_number in (${workOrders.map(() => "?").join(", ")})
+         order by cards.piece_index`,
+        workOrders,
+      )
+    : [];
+  const byWorkOrder = new Map<string, (typeof linked)[number]>();
+  const sbOrders = new Set<string>();
+  for (const card of linked) {
+    const workOrder = card.work_order_number?.trim() ?? "";
+    if (!workOrder) continue;
+    if (!byWorkOrder.has(workOrder)) byWorkOrder.set(workOrder, card);
+    if (cardHasSbMat({
+      sbMat: card.sb_mat,
+      artDescription: card.art_description,
+      workingNotes: card.working_notes,
+      sharedMats: card.shared_mats,
+    })) {
+      sbOrders.add(workOrder);
+    }
+  }
+  return rows
+    .filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems))
+    .map((row) => {
+      const workOrder = row.work_order_number.trim();
+      const card = workOrder ? byWorkOrder.get(workOrder) : undefined;
+      const size = manualOrderSize(row.size_text, row.quantity);
+      return {
+        materialId: row.id,
+        kind: row.kind,
+        kindLabel: kindLabel(row.kind),
+        itemCode: row.item_code,
+        vendor: row.vendor || "Manual",
+        stockStatus: row.stock_status as StockStatus,
+        cardId: card?.id ?? "",
+        customerName: card?.customer_name || (workOrder ? `W.O. ${workOrder}` : "Manual order"),
+        workOrderNumber: workOrder || null,
+        invoiceNumber: card?.invoice_number ?? null,
+        pieceIndex: null,
+        pieceCount: null,
+        size,
+        orderSize: size || "—",
+        dueDate: null,
+        overdue: false,
+        listName: card?.list_name || "Manual",
+        orderedBy: row.ordered_by,
+        orderedAt: row.ordered_at,
+        title: row.note || row.item_code,
+        shareNote: isMatKind(row.kind) && row.item_code
+          ? shareMatNote(row.item_code, { cardId: card?.id ?? null, workOrderNumber: workOrder || null }, matUses)
+          : null,
+        sbMatNote: isMatKind(row.kind) && workOrder && sbOrders.has(workOrder) ? SB_MAT_NOTE : null,
+        manual: true,
+        note: row.note || null,
+      };
+    });
 }
 
 export async function getInStock(): Promise<{ today: string; lines: InStockLine[]; revision: string }> {
@@ -609,6 +691,8 @@ export async function getInStock(): Promise<{ today: string; lines: InStockLine[
               sharedMats: row.shared_mats,
             }))
           : null,
+        manual: false,
+        note: null,
       };
     }),
   );

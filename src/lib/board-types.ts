@@ -103,6 +103,9 @@ export type OrderLine = {
   orderedAt: string | null;
   shareNote: string | null;
   sbMatNote: string | null;
+  /** Staff-added To Order line, not taken from a card material. */
+  manual: boolean;
+  note: string | null;
 };
 
 /** In Stock mat or fillet on an active order, with the shop pull mark. */

@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { changeMaterialStatus, toggleOrdered } from "@/app/actions";
+import { changeMaterialStatus, removeManualOrder, toggleManualOrdered, toggleOrdered } from "@/app/actions";
 import { InStockSection } from "@/components/in-stock-section";
+import { ManualOrderDialog } from "@/components/manual-order-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { statusBucket } from "@/data/board-schema";
@@ -30,6 +31,7 @@ export function ToOrderView({
   const router = useRouter();
   const [showOrdered, setShowOrdered] = useState(false);
   const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
   const seen = useRef(revision);
   const visible = lines.filter((line) => statusBucket(line.stockStatus) === (showOrdered ? "on_order" : "to_order"));
   const matched = useMemo(() => filterOrderLines(visible, query), [visible, query]);
@@ -72,13 +74,18 @@ export function ToOrderView({
               {" · leftover mats and fillet stock"}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant={showOrdered ? "outline" : "default"} onClick={() => setShowOrdered(false)}>
               To order ({lines.filter((line) => statusBucket(line.stockStatus) === "to_order").length})
             </Button>
             <Button variant={showOrdered ? "default" : "outline"} onClick={() => setShowOrdered(true)}>
               Order Placed ({lines.filter((line) => statusBucket(line.stockStatus) === "on_order").length})
             </Button>
+            {canEdit ? (
+              <Button type="button" className="h-11" onClick={() => setAdding(true)}>
+                Add material
+              </Button>
+            ) : null}
           </div>
         </div>
         <div className="relative mt-4 max-w-xl">
@@ -137,6 +144,7 @@ export function ToOrderView({
         )}
         </div>
         <InStockSection lines={inStock} query={query} canEdit={canEdit} />
+        <ManualOrderDialog open={adding} onClose={() => setAdding(false)} />
       </div>
     </div>
   );
@@ -147,15 +155,23 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
     <div className="space-y-2 px-4 py-3 text-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-medium">{line.itemCode}</p>
+          <p className="font-medium">
+            {line.itemCode}
+            {line.manual ? <span className="ml-2 rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold text-zinc-800">Manual</span> : null}
+          </p>
           <p className="text-zinc-600">{line.kindLabel} · order {line.orderSize}</p>
-          <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
+          {line.cardId ? (
+            <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
+          ) : (
+            <p>{line.customerName}</p>
+          )}
           <p className="leading-snug text-zinc-600">
             {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
             {line.size ? ` · ${line.size}` : ""}
             {" · "}{line.listName}
           </p>
+          {line.note ? <p className="text-sm text-zinc-700">{line.note}</p> : null}
           <MatNotes shareNote={line.shareNote} sbMatNote={line.sbMatNote} />
         </div>
         <p className={`shrink-0 ${line.overdue ? "font-semibold text-red-700" : "text-zinc-700"}`}>
@@ -171,11 +187,18 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
 function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
   return (
     <tr className="border-t">
-      <td className="px-4 py-3 font-medium">{line.itemCode}</td>
+      <td className="px-4 py-3 font-medium">
+        {line.itemCode}
+        {line.manual ? <div className="mt-1 inline-flex rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold text-zinc-800">Manual</div> : null}
+      </td>
       <td className="px-4 py-3">{line.kindLabel}</td>
       <td className="px-4 py-3 font-medium">{line.orderSize}</td>
       <td className="px-4 py-3">
-        <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
+        {line.cardId ? (
+          <Link href={boardCardHref(line.cardId)} className="underline">{line.customerName}</Link>
+        ) : (
+          <span>{line.customerName}</span>
+        )}
         <div className="text-sm leading-snug text-zinc-600">
           {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
@@ -185,6 +208,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
         </div>
       </td>
       <td className="px-4 py-3">
+        {line.note ? <p className="text-sm text-zinc-700">{line.note}</p> : null}
         <MatNotes shareNote={line.shareNote} sbMatNote={line.sbMatNote} />
       </td>
       <td className={`px-4 py-3 ${line.overdue ? "font-semibold text-red-700" : ""}`}>
@@ -220,7 +244,9 @@ function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedV
               className="h-11 w-full md:h-7 md:w-auto"
               onClick={() => {
                 startTransition(async () => {
-                  const result = await toggleOrdered(line.materialId, line.cardId);
+                  const result = line.manual
+                    ? await toggleManualOrdered(line.materialId)
+                    : await toggleOrdered(line.materialId, line.cardId);
                   if (!result.ok) toast.error(result.error);
                   else toast.success("Order mark cleared");
                   router.refresh();
@@ -235,6 +261,24 @@ function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedV
                 {line.orderedAt ? ` · ${formatStamp(line.orderedAt)}` : ""}
               </p>
             ) : null}
+            {line.manual ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                className="h-11 w-full md:h-7 md:w-auto"
+                onClick={() => {
+                  startTransition(async () => {
+                    const result = await removeManualOrder(line.materialId);
+                    if (!result.ok) toast.error(result.error);
+                    else toast.success("Removed");
+                    router.refresh();
+                  });
+                }}
+              >
+                Remove
+              </Button>
+            ) : null}
           </div>
         ) : (
           <Button
@@ -243,18 +287,40 @@ function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedV
             className="h-11 w-full md:h-7 md:w-auto"
             onClick={() => {
               startTransition(async () => {
-                const result = orderedView
-                  ? await changeMaterialStatus(line.materialId, "here", line.cardId)
-                  : await toggleOrdered(line.materialId, line.cardId);
+                const result = line.manual
+                  ? orderedView
+                    ? await removeManualOrder(line.materialId)
+                    : await toggleManualOrdered(line.materialId)
+                  : orderedView
+                    ? await changeMaterialStatus(line.materialId, "here", line.cardId)
+                    : await toggleOrdered(line.materialId, line.cardId);
                 if (!result.ok) toast.error(result.error);
-                else toast.success(orderedView ? "Marked here" : "Marked Order Placed");
+                else toast.success(line.manual && orderedView ? "Removed" : orderedView ? "Marked here" : "Marked Order Placed");
                 router.refresh();
               });
             }}
           >
-            {orderedView ? "Mark here" : "Mark ordered"}
+            {line.manual && orderedView ? "Remove" : orderedView ? "Mark here" : "Mark ordered"}
           </Button>
         )}
+        {canEdit && line.manual && !orderedView ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            className="mt-1 h-11 w-full md:h-7 md:w-auto"
+            onClick={() => {
+              startTransition(async () => {
+                const result = await removeManualOrder(line.materialId);
+                if (!result.ok) toast.error(result.error);
+                else toast.success("Removed");
+                router.refresh();
+              });
+            }}
+          >
+            Remove
+          </Button>
+        ) : null}
     </div>
   );
 }
@@ -272,7 +338,12 @@ function MatNotes({ shareNote, sbMatNote }: { shareNote: string | null; sbMatNot
 function filterOrderLines(lines: OrderLine[], query: string): OrderLine[] {
   const text = query.trim().toLowerCase();
   if (!text) return lines;
-  return lines.filter((line) => line.customerName.toLowerCase().includes(text) || materialCodeMatches(line.itemCode, query));
+  return lines.filter((line) =>
+    line.customerName.toLowerCase().includes(text) ||
+    materialCodeMatches(line.itemCode, query) ||
+    (line.workOrderNumber ?? "").toLowerCase().includes(text) ||
+    (line.note ?? "").toLowerCase().includes(text),
+  );
 }
 
 function groupLines(lines: OrderLine[]) {
