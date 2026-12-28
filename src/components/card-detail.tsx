@@ -22,6 +22,7 @@ import {
   renameCardFile,
   saveCard,
   saveCardDates,
+  saveSbMat,
   saveWorkingNotes,
 } from "@/app/actions";
 import { Button } from "@/components/ui/button";
@@ -378,6 +379,7 @@ export function CardDetailView({
               onCommit={(value) => saveCardDates(card.id, { startDate: value })}
             />
             <DarkArea name="sharedMats" label="Shared Mats" defaultValue={card.sharedMats} />
+            <SbMatToggle cardId={card.id} value={card.sbMat} canEdit={canEdit} />
             <DarkArea name="artDescription" label="Art Description" defaultValue={card.artDescription} />
             <DarkArea name="artLocation" label="Art Location" defaultValue={card.artLocation} />
             <DarkArea name="artCondition" label="Art Condition" defaultValue={card.artCondition} />
@@ -996,5 +998,28 @@ function WorkingNotes({ cardId, value, locked = false }: { cardId: string; value
       />
       {locked ? null : <p className="text-xs text-zinc-500">{state === "saving" ? "Saving…" : "Saved"}</p>}
     </div>
+  );
+}
+
+function SbMatToggle({ cardId, value, canEdit }: { cardId: string; value: boolean; canEdit: boolean }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  return (
+    <label className="flex items-center gap-2 text-sm sm:col-span-2">
+      <input
+        type="checkbox"
+        checked={value}
+        disabled={!canEdit || pending}
+        onChange={(event) => {
+          const next = event.target.checked;
+          startTransition(async () => {
+            const result = await saveSbMat(cardId, next);
+            if (!result.ok) toast.error(result.error);
+            else router.refresh();
+          });
+        }}
+      />
+      SB Mat charge on this order
+    </label>
   );
 }

@@ -37,6 +37,8 @@ export type InventoryItem = {
   updatedByUserId: string | null;
   createdAt: string;
   updatedAt: string;
+  shareNote?: string | null;
+  sbMatNote?: string | null;
 };
 
 export type InventoryWrite = {

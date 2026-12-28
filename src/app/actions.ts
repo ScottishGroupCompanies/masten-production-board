@@ -61,6 +61,11 @@ export async function saveCard(id: string, input: CardInput) {
   return run(id, () => writes.updateWorkCard(id, input, { name: user.name, userId: user.id }).then(() => undefined));
 }
 
+export async function saveSbMat(id: string, sbMat: boolean) {
+  const user = await requireWriter();
+  return run(id, () => writes.setCardSbMat(id, sbMat, { name: user.name, userId: user.id }));
+}
+
 /** Start and due dates. Other client fields stay on Save. */
 export async function saveCardDates(id: string, input: { dueDate?: string | null; startDate?: string | null }) {
   const user = await requireWriter();

@@ -5,11 +5,13 @@ import { all, batchAll, get } from "./db";
 import { cardTitle, isOverdue, shopToday } from "./format";
 import { lifesaverNote } from "./lifesaver-sync";
 import { pieceForDisplay } from "./invoice-numbering";
-import type { MatUseRow } from "./mat-in-use";
+import { sameMatCode, type MatUseRow } from "./mat-in-use";
 import { orderListWhere } from "./order-list";
 import { isPullableKind, pullItemKey, pullRecordKey, sortInStockLines } from "./in-stock";
 import { inventoryHintsForCodes } from "./inventory";
 import { MAT_KINDS, codeKey, isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
+import { cardHasSbMat, isMatKind, sbMatNoteForCard, shareMatNote, SB_MAT_NOTE } from "./mat-share";
+import type { InventoryItem } from "./inventory-model";
 import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type InStockLine, type MaterialView, type OrderLine } from "./board-types";
 
 type CardRow = {
@@ -44,6 +46,7 @@ type CardRow = {
   list_kind?: string;
   lifesaver_synced_at?: string | null;
   lifesaver_synced_direction?: string | null;
+  sb_mat?: number | null;
 };
 
 function asMaterial(row: {
@@ -334,6 +337,12 @@ export async function getCard(id: string, existingBoard?: BoardData): Promise<Ca
     connectedOrders: row.connected_orders,
     additionalContact: row.additional_contact,
     workingNotes: row.working_notes ?? "",
+    sbMat: cardHasSbMat({
+      sbMat: row.sb_mat,
+      artDescription: row.art_description,
+      workingNotes: row.working_notes,
+      sharedMats: row.shared_mats,
+    }),
     customerRecordId: row.customer_record_id,
     customerRecordName: customer?.customer_name ?? null,
     fields: fields.map((field) => ({
@@ -406,11 +415,16 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
     due_date: string | null;
     list_name: string;
     list_kind: string;
+    sb_mat: number | null;
+    art_description: string;
+    working_notes: string | null;
+    shared_mats: string;
   }>(
     `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
             material_lines.ordered_by, material_lines.ordered_at,
             cards.id as card_id, cards.origin, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
-            cards.piece_count, cards.size, cards.phone, cards.due_date, lists.name as list_name, lists.kind as list_kind
+            cards.piece_count, cards.size, cards.phone, cards.due_date, cards.sb_mat, cards.art_description, cards.working_notes, cards.shared_mats,
+            lists.name as list_name, lists.kind as list_kind
      from material_lines
      join cards on cards.id = material_lines.card_id
      join lists on lists.id = cards.list_id
@@ -420,6 +434,7 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
     purchasing,
   );
   const invoiceOrders = await workOrdersByInvoice(rows.map((row) => row.invoice_number));
+  const matUses = await activeMatUseRows();
   return {
     today,
     lines: rows.filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems)).map((row) => {
@@ -462,6 +477,17 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
         size: row.size,
         phone: row.phone,
       }),
+      shareNote: isMatKind(row.kind)
+        ? shareMatNote(row.item_code, { cardId: row.card_id, workOrderNumber: row.work_order_number }, matUses)
+        : null,
+      sbMatNote: isMatKind(row.kind)
+        ? sbMatNoteForCard(cardHasSbMat({
+            sbMat: row.sb_mat,
+            artDescription: row.art_description,
+            workingNotes: row.working_notes,
+            sharedMats: row.shared_mats,
+          }))
+        : null,
     };
     }),
   };
@@ -487,10 +513,15 @@ export async function getInStock(): Promise<{ today: string; lines: InStockLine[
     due_date: string | null;
     list_name: string;
     list_kind: string;
+    sb_mat: number | null;
+    art_description: string;
+    working_notes: string | null;
+    shared_mats: string;
   }>(
     `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
             cards.id as card_id, cards.origin, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
-            cards.piece_count, cards.size, cards.phone, cards.due_date, lists.name as list_name, lists.kind as list_kind
+            cards.piece_count, cards.size, cards.phone, cards.due_date, cards.sb_mat, cards.art_description, cards.working_notes, cards.shared_mats,
+            lists.name as list_name, lists.kind as list_kind
      from material_lines
      join cards on cards.id = material_lines.card_id
      join lists on lists.id = cards.list_id
@@ -515,6 +546,7 @@ export async function getInStock(): Promise<{ today: string; lines: InStockLine[
   } catch {
     inventoryHints = new Map();
   }
+  const matUses = await activeMatUseRows();
   const [revisionRow, meta] = await Promise.all([
     get<{ revision: string | null; n: number | bigint }>("select max(updated_at) as revision, count(*) as n from cards"),
     get<{ value: string }>("select value from meta where key = ?", ["board_revision"]),
@@ -566,6 +598,17 @@ export async function getInStock(): Promise<{ today: string; lines: InStockLine[
         pulledBy: pull?.pulled_by ?? null,
         pulledAt: pull?.pulled_at ?? null,
         inventoryHint: inventoryHints.get(codeKey(row.item_code)) ?? inventoryHints.get(`${codeKey(row.item_code)}D`) ?? null,
+        shareNote: isMatKind(kind)
+          ? shareMatNote(row.item_code, { cardId: row.card_id, workOrderNumber: row.work_order_number }, matUses)
+          : null,
+        sbMatNote: isMatKind(kind)
+          ? sbMatNoteForCard(cardHasSbMat({
+              sbMat: row.sb_mat,
+              artDescription: row.art_description,
+              workingNotes: row.working_notes,
+              sharedMats: row.shared_mats,
+            }))
+          : null,
       };
     }),
   );
@@ -632,6 +675,45 @@ function optionalInt(value: unknown): number | null {
  * or parked on Ready to be Archived. Done lists (Completed, Ready to be Archived)
  * are omitted even when the import left the archived flag unset. Utility lists are omitted.
  */
+export async function annotateInventoryItems(items: InventoryItem[]): Promise<InventoryItem[]> {
+  const matUses = await activeMatUseRows();
+  const cards = await all<{
+    work_order_number: string | null;
+    sb_mat: number | null;
+    art_description: string;
+    working_notes: string | null;
+    shared_mats: string;
+    archived: number;
+    list_kind: string;
+  }>(
+    `select cards.work_order_number, cards.sb_mat, cards.art_description, cards.working_notes, cards.shared_mats,
+            cards.archived, lists.kind as list_kind
+     from cards join lists on lists.id = cards.list_id
+     where cards.archived = 0 and lists.kind = 'production' and cards.work_order_number is not null`,
+  );
+  const sbOrders = new Set<string>();
+  for (const card of cards) {
+    const workOrder = card.work_order_number?.trim() ?? "";
+    if (!workOrder) continue;
+    if (cardHasSbMat({
+      sbMat: card.sb_mat,
+      artDescription: card.art_description,
+      workingNotes: card.working_notes,
+      sharedMats: card.shared_mats,
+    })) {
+      sbOrders.add(workOrder);
+    }
+  }
+  return items.map((item) => {
+    if (item.kind !== "mat") return { ...item, shareNote: null, sbMatNote: null };
+    const reserved = [...item.notes.matchAll(/For W\.O\.\s*([A-Za-z0-9-]+)/gi)].map((match) => match[1]);
+    const shareNote = shareMatNote(item.code, { workOrderNumber: reserved[0] ?? null }, matUses);
+    const reservedSb = reserved.some((workOrder) => sbOrders.has(workOrder));
+    const codeSb = matUses.some((row) => sameMatCode(item.code, row.itemCode) && row.workOrderNumber && sbOrders.has(row.workOrderNumber));
+    return { ...item, shareNote, sbMatNote: reservedSb || codeSb ? SB_MAT_NOTE : null };
+  });
+}
+
 export async function activeMatUseRows(): Promise<MatUseRow[]> {
   const kinds = [...MAT_KINDS];
   const rows = await all<{
