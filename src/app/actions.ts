@@ -99,11 +99,26 @@ export async function addManualOrder(input: {
   sizeText?: string;
   quantity?: string;
   workOrderNumber?: string;
+  customerName?: string;
   note?: string;
 }) {
   const user = await requireWriter();
   const { createManualOrderLine } = await import("@/lib/manual-orders");
   return run(undefined, () => createManualOrderLine(input, { name: user.name, userId: user.id }).then(() => undefined));
+}
+
+export async function lookupManualOrderCustomer(workOrderNumber: string): Promise<{ ok: true; customerName: string | null } | { ok: false; error: string }> {
+  await requireWriter();
+  try {
+    await ensureDatabase();
+    const { lookupWorkOrderCustomer } = await import("@/lib/manual-orders");
+    return { ok: true, customerName: await lookupWorkOrderCustomer(workOrderNumber) };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof CardError) return { ok: false, error: error.message };
+    console.error(error);
+    return { ok: false, error: "That work order could not be looked up." };
+  }
 }
 
 export async function toggleManualOrdered(id: string) {

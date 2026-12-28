@@ -1,5 +1,6 @@
 import { parseKind } from "@/data/board-schema";
 import { MAT_KINDS, codeKey } from "./stock";
+import { vendorMatchKey } from "./vendor-aliases";
 
 /** Mats and fillets the shop pulls from stored stock. Frames, glass, and foam stay off this list. */
 export function isPullableKind(kind: string): boolean {
@@ -22,7 +23,7 @@ export function sortInStockLines<T extends { pulled: boolean; vendor: string; du
 ): T[] {
   return [...lines].sort((a, b) => {
     if (a.pulled !== b.pulled) return a.pulled ? 1 : -1;
-    const vendor = a.vendor.localeCompare(b.vendor);
+    const vendor = vendorMatchKey(a.vendor).localeCompare(vendorMatchKey(b.vendor)) || a.vendor.localeCompare(b.vendor);
     if (vendor) return vendor;
     const due = (a.dueDate ?? "9999-99-99").localeCompare(b.dueDate ?? "9999-99-99");
     if (due) return due;

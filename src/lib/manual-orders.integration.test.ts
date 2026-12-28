@@ -80,7 +80,7 @@ test("same mat code on two pieces stays two To Order and In Stock lines, and a m
   assert.equal(again.lines.filter((line) => line.cardId === "card-pair-1" && line.itemCode === "C9601").length, 2);
 
   const manualId = await createManualOrderLine(
-    { kind: "mat", itemCode: "C9601", vendor: "Crescent", sizeText: "32x40", quantity: "1", workOrderNumber: "91001", note: "mis-cut reorder" },
+    { kind: "mat", itemCode: "C9601", vendor: "Crescent", sizeText: "32x40", quantity: "1", workOrderNumber: "91001", customerName: "Sample Pair", note: "mis-cut reorder" },
     { name: "Shop Lead", userId: "test" },
   );
   const withManual = await getToOrder();
@@ -88,6 +88,7 @@ test("same mat code on two pieces stays two To Order and In Stock lines, and a m
   assert.ok(manual);
   assert.equal(manual?.manual, true);
   assert.equal(manual?.note, "mis-cut reorder");
+  assert.equal(manual?.customerName, "Sample Pair");
   assert.equal(manual?.shareNote, "You might be able to share this mat with W.O. 91002 (Other Job)");
   assert.equal(withManual.lines.filter((line) => line.itemCode === "C9601" && !line.manual).length, 2);
 

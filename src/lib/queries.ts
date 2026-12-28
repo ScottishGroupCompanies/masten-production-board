@@ -552,7 +552,7 @@ async function manualOrderLines(
         vendor: row.vendor || "Manual",
         stockStatus: row.stock_status as StockStatus,
         cardId: card?.id ?? "",
-        customerName: card?.customer_name || (workOrder ? `W.O. ${workOrder}` : "Manual order"),
+        customerName: row.customer_name.trim() || card?.customer_name || (workOrder ? `W.O. ${workOrder}` : "Manual order"),
         workOrderNumber: workOrder || null,
         invoiceNumber: card?.invoice_number ?? null,
         pieceIndex: null,
