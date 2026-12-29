@@ -18,6 +18,7 @@ import { recordLifesaverListChange } from "./lifesaver-sync";
 import { COMPLETED_LIST_NAME, canonicalListName } from "./board-lists";
 import { isPullableKind, pullItemKey } from "./in-stock";
 import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, resolveDimensions } from "./stock";
+import { shopMoveNote, shopMoveTarget } from "./shop-move";
 
 async function activity(tx: Tx, cardId: string, actor: Actor, kind: string, summary: string) {
   await tx.run(
@@ -396,23 +397,47 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
   }
 }
 
+async function moveCardInTx(tx: Tx, id: string, listName: string, actor: Actor, detail?: string) {
+  const current = await tx.all<{ list_id: string; list_name: string }>(
+    "select cards.list_id, lists.name as list_name from cards join lists on lists.id = cards.list_id where cards.id = ?",
+    [id],
+  );
+  if (!current[0]) throw new CardError("Card not found.", 404);
+  const list = await resolveList(tx, listName);
+  if (list.id === current[0].list_id) return { from: list.name, to: list.name, changed: false };
+  const position = await tx.all<{ position: number }>("select coalesce(max(position), -1000) as position from cards where list_id = ?", [list.id]);
+  await tx.run("update cards set list_id = ?, position = ?, updated_at = ? where id = ?", [
+    list.id, Number(position[0]?.position ?? 0) + 1000, new Date().toISOString(), id,
+  ]);
+  const summary = detail
+    ? `${actor.name} moved this from ${current[0].list_name} to ${list.name}. ${detail}`
+    : `${actor.name} moved this from ${current[0].list_name} to ${list.name}.`;
+  await activity(tx, id, actor, "moved", summary);
+  await recordLifesaverListChange(tx, { cardId: id, fromList: current[0].list_name, toList: list.name });
+  return { from: current[0].list_name, to: list.name, changed: true };
+}
+
 export async function moveCard(id: string, listName: string, actor: Actor) {
-  return transaction(async (tx) => {
-    const current = await tx.all<{ list_id: string; list_name: string }>(
-      "select cards.list_id, lists.name as list_name from cards join lists on lists.id = cards.list_id where cards.id = ?",
-      [id],
-    );
-    if (!current[0]) throw new CardError("Card not found.", 404);
-    const list = await resolveList(tx, listName);
-    if (list.id === current[0].list_id) return { from: list.name, to: list.name, changed: false };
-    const position = await tx.all<{ position: number }>("select coalesce(max(position), -1000) as position from cards where list_id = ?", [list.id]);
-    await tx.run("update cards set list_id = ?, position = ?, updated_at = ? where id = ?", [
-      list.id, Number(position[0]?.position ?? 0) + 1000, new Date().toISOString(), id,
-    ]);
-    await activity(tx, id, actor, "moved", `${actor.name} moved this from ${current[0].list_name} to ${list.name}.`);
-    await recordLifesaverListChange(tx, { cardId: id, fromList: current[0].list_name, toList: list.name });
-    return { from: current[0].list_name, to: list.name, changed: true };
-  });
+  return transaction((tx) => moveCardInTx(tx, id, listName, actor));
+}
+
+export async function reconcileShopProgress(tx: Tx, cardId: string, actor: Actor) {
+  const card = await tx.all<{ list_name: string; archived: number; origin: string | null }>(
+    `select lists.name as list_name, cards.archived, cards.origin
+     from cards join lists on lists.id = cards.list_id where cards.id = ?`,
+    [cardId],
+  );
+  if (!card[0] || Number(card[0].archived) === 1 || card[0].origin === "trello") return;
+  const lines = await tx.all<{ kind: string; stock_status: string }>(
+    "select kind, stock_status from material_lines where card_id = ?",
+    [cardId],
+  );
+  const target = shopMoveTarget(
+    card[0].list_name,
+    lines.map((line) => ({ kind: line.kind, stockStatus: line.stock_status })),
+  );
+  if (!target) return;
+  await moveCardInTx(tx, cardId, target, actor, shopMoveNote(card[0].list_name, target));
 }
 
 export async function saveOrder(groups: { listId: string; cardIds: string[] }[], actor: Actor) {
@@ -467,8 +492,8 @@ export async function writeLineStatus(tx: Tx, materialId: string, next: StockSta
   await tx.run(
     `update material_lines set
        prior_status = case when ? = 'ordered' and stock_status != 'ordered' then stock_status else null end,
-       ordered_by = case when ? = 'ordered' then ? else null end,
-       ordered_at = case when ? = 'ordered' then ? else null end,
+       ordered_by = case when ? = 'ordered' then ? else ordered_by end,
+       ordered_at = case when ? = 'ordered' then ? else ordered_at end,
        stock_status = ?
      where id = ?`,
     [next, next, actor.name, next, now, next, materialId],
@@ -541,6 +566,7 @@ export async function setMaterialStatus(materialId: string, status: string, acto
     );
     await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), line[0].card_id]);
     await reconcileOrderPlacement(tx, line[0].card_id, actor);
+    await reconcileShopProgress(tx, line[0].card_id, actor);
   });
 }
 
@@ -585,6 +611,7 @@ export async function toggleMaterialOrdered(materialId: string, actor: Actor) {
     }
     await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), current.card_id]);
     await reconcileOrderPlacement(tx, current.card_id, actor);
+    await reconcileShopProgress(tx, current.card_id, actor);
   });
 }
 
@@ -658,7 +685,10 @@ export async function setMaterialLines(
       );
     }
     await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), cardId]);
-    if (pending.length) await reconcileOrderPlacement(tx, cardId, actor);
+    if (pending.length) {
+      await reconcileOrderPlacement(tx, cardId, actor);
+      await reconcileShopProgress(tx, cardId, actor);
+    }
   });
 }
 
@@ -673,6 +703,7 @@ export async function addMaterial(cardId: string, input: { kind: string; itemCod
       [randomUUID(), cardId, Number(position[0]?.position ?? -1) + 1, line.kind, line.itemCode, line.vendor, line.stockStatus],
     );
     await activity(tx, cardId, actor, "material_status", `${actor.name} added ${line.itemCode} (${kindLabel(line.kind)}) as ${statusLabel(line.stockStatus)}.`);
+    await reconcileShopProgress(tx, cardId, actor);
   });
 }
 
@@ -699,6 +730,7 @@ export async function deleteMaterial(materialId: string, actor: Actor) {
     if (!line[0]) throw new CardError("Material line not found.", 404);
     await tx.run("delete from material_lines where id = ?", [materialId]);
     await activity(tx, line[0].card_id, actor, "updated", `${actor.name} removed ${line[0].item_code} (${kindLabel(line[0].kind)}).`);
+    await reconcileShopProgress(tx, line[0].card_id, actor);
   });
 }
 

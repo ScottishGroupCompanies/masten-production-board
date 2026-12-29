@@ -11,7 +11,7 @@ import { isPullableKind, pullItemKey, pullRecordKey, sortInStockLines } from "./
 import { inventoryHintsForCodes } from "./inventory";
 import { MAT_KINDS, codeKey, isOrderableKind, matchesDiscontinued, orderSizeFor } from "./stock";
 import { cardHasSbMat, isMatKind, sbMatNoteForCard, shareMatNote, SB_MAT_NOTE } from "./mat-share";
-import { listManualOrderLines, manualOrderSize } from "./manual-orders";
+import { listManualOrderHistory, listManualOrderLines, manualOrderSize } from "./manual-orders";
 import type { InventoryItem } from "./inventory-model";
 import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type InStockLine, type MaterialView, type OrderLine } from "./board-types";
 
@@ -573,6 +573,121 @@ async function manualOrderLines(
         note: row.note || null,
       };
     });
+}
+
+export async function getOrderedHistory(): Promise<OrderLine[]> {
+  const today = shopToday();
+  const stems = await discontinuedStemSet();
+  const rows = await all<{
+    id: string;
+    kind: string;
+    item_code: string;
+    vendor: string;
+    stock_status: string;
+    ordered_by: string | null;
+    ordered_at: string | null;
+    card_id: string;
+    origin: string | null;
+    customer_name: string;
+    work_order_number: string | null;
+    invoice_number: string | null;
+    piece_index: number | null;
+    piece_count: number | null;
+    size: string;
+    phone: string;
+    due_date: string | null;
+    list_name: string;
+    list_kind: string;
+  }>(
+    `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
+            material_lines.ordered_by, material_lines.ordered_at,
+            cards.id as card_id, cards.origin, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
+            cards.piece_count, cards.size, cards.phone, cards.due_date, lists.name as list_name, lists.kind as list_kind
+     from material_lines
+     join cards on cards.id = material_lines.card_id
+     join lists on lists.id = cards.list_id
+     where cards.archived = 0 and lists.kind = 'production'
+       and material_lines.ordered_at is not null and material_lines.ordered_at != ''
+     order by material_lines.ordered_at desc`,
+  );
+  const invoiceOrders = await workOrdersByInvoice(rows.map((row) => row.invoice_number));
+  const cardLines = rows
+    .filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems))
+    .map((row) => {
+      const shown = row.origin === TRELLO_ORIGIN
+        ? { pieceIndex: row.piece_index, pieceCount: row.piece_count }
+        : pieceForDisplay(
+            { workOrderNumber: row.work_order_number, pieceIndex: row.piece_index, pieceCount: row.piece_count },
+            invoiceOrders.get(row.invoice_number?.trim() ?? "") ?? [],
+          );
+      return {
+        materialId: row.id,
+        kind: row.kind,
+        kindLabel: kindLabel(row.kind),
+        itemCode: row.item_code,
+        vendor: row.vendor || "Unassigned vendor",
+        stockStatus: row.stock_status as StockStatus,
+        cardId: row.card_id,
+        customerName: row.customer_name,
+        workOrderNumber: row.work_order_number,
+        invoiceNumber: row.invoice_number,
+        pieceIndex: shown.pieceIndex,
+        pieceCount: shown.pieceCount,
+        size: row.size,
+        orderSize: orderSizeFor(row.kind, row.size),
+        dueDate: row.due_date,
+        overdue: isOverdue(row.due_date, row.list_kind, false, today),
+        listName: row.list_name,
+        orderedBy: row.ordered_by,
+        orderedAt: row.ordered_at,
+        title: cardTitle({
+          customerName: row.customer_name,
+          workOrderNumber: row.work_order_number,
+          invoiceNumber: row.invoice_number,
+          pieceIndex: shown.pieceIndex,
+          pieceCount: shown.pieceCount,
+          size: row.size,
+          phone: row.phone,
+        }),
+        shareNote: null,
+        sbMatNote: null,
+        manual: false,
+        note: null,
+      } satisfies OrderLine;
+    });
+  const manualRows = await listManualOrderHistory();
+  const manual = manualRows
+    .filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems))
+    .map((row) => {
+      const size = manualOrderSize(row.size_text, row.quantity);
+      return {
+        materialId: row.id,
+        kind: row.kind,
+        kindLabel: kindLabel(row.kind),
+        itemCode: row.item_code,
+        vendor: row.vendor || "Manual",
+        stockStatus: row.stock_status as StockStatus,
+        cardId: "",
+        customerName: row.customer_name.trim() || (row.work_order_number ? `W.O. ${row.work_order_number}` : "Manual order"),
+        workOrderNumber: row.work_order_number.trim() || null,
+        invoiceNumber: null,
+        pieceIndex: null,
+        pieceCount: null,
+        size,
+        orderSize: size || "—",
+        dueDate: null,
+        overdue: false,
+        listName: "Manual",
+        orderedBy: row.ordered_by,
+        orderedAt: row.ordered_at,
+        title: row.note || row.item_code,
+        shareNote: null,
+        sbMatNote: null,
+        manual: true,
+        note: row.note || null,
+      } satisfies OrderLine;
+    });
+  return [...cardLines, ...manual];
 }
 
 export async function getInStock(): Promise<{ today: string; lines: InStockLine[]; revision: string }> {

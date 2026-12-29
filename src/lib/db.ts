@@ -573,6 +573,17 @@ export async function migrate(): Promise<void> {
   await addColumnIfMissing("material_lines", "prior_status", "prior_status TEXT");
   await addColumnIfMissing("material_lines", "ordered_by", "ordered_by TEXT");
   await addColumnIfMissing("material_lines", "ordered_at", "ordered_at TEXT");
+  // Lines marked ordered before ordered_at was kept. Prefer the card's last update.
+  await run(
+    `update material_lines
+     set ordered_at = (select cards.updated_at from cards where cards.id = material_lines.card_id)
+     where stock_status in ('ordered', 'backorder') and (ordered_at is null or ordered_at = '')`,
+  );
+  await run(
+    `update manual_order_lines
+     set ordered_at = updated_at
+     where stock_status = 'ordered' and (ordered_at is null or ordered_at = '')`,
+  );
   await addColumnIfMissing("users", "clerk_user_id", "clerk_user_id TEXT");
   await run(
     "create unique index if not exists users_clerk_user_id on users(clerk_user_id) where clerk_user_id is not null",
