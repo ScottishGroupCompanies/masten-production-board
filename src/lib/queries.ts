@@ -662,6 +662,22 @@ export async function getOrderedHistory(): Promise<OrderLine[]> {
       } satisfies OrderLine;
     });
   const manualRows = await listManualOrderHistory();
+  const manualOrders = [...new Set(manualRows.map((row) => row.work_order_number.trim()).filter(Boolean))];
+  const manualCards = manualOrders.length
+    ? await all<{ id: string; work_order_number: string | null }>(
+        `select cards.id, cards.work_order_number
+         from cards join lists on lists.id = cards.list_id
+         where cards.archived = 0 and lists.kind = 'production'
+           and cards.work_order_number in (${manualOrders.map(() => "?").join(", ")})
+         order by cards.piece_index`,
+        manualOrders,
+      )
+    : [];
+  const cardByWorkOrder = new Map<string, string>();
+  for (const card of manualCards) {
+    const workOrder = card.work_order_number?.trim() ?? "";
+    if (workOrder && !cardByWorkOrder.has(workOrder)) cardByWorkOrder.set(workOrder, card.id);
+  }
   const manual = manualRows
     .filter((row) => isOrderableKind(row.kind) && !matchesDiscontinued(row.item_code, stems))
     .map((row) => {
@@ -673,7 +689,7 @@ export async function getOrderedHistory(): Promise<OrderLine[]> {
         itemCode: row.item_code,
         vendor: row.vendor || "Manual",
         stockStatus: row.stock_status as StockStatus,
-        cardId: "",
+        cardId: cardByWorkOrder.get(row.work_order_number.trim()) ?? "",
         customerName: row.customer_name.trim() || (row.work_order_number ? `W.O. ${row.work_order_number}` : "Manual order"),
         workOrderNumber: row.work_order_number.trim() || null,
         invoiceNumber: null,
