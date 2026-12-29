@@ -22,6 +22,8 @@ import { Archive, ArrowUpDown, FileText, Lock, LockOpen, Plus, Search } from "lu
 import { toast } from "sonner";
 import { archiveCard, createCard, loadCard, moveCardTo, saveOrder } from "@/app/actions";
 import { CardBackButton, CardDetailView } from "@/components/card-detail";
+import { CompletedCounterSection } from "@/components/completed-counter-section";
+import { CompletedDanceToast } from "@/components/completed-dance-toast";
 import { useBoardCardHistory } from "@/components/use-board-card-history";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,6 +41,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { STOCK_STATUSES, TILE_MATERIALS, kindLabel, statusBucket, statusShort } from "@/data/board-schema";
 import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
+import { notifyCardCompleted } from "@/lib/completed-dance";
 import { applyOrder, indicatorIndex, openCards, orderAgrees, sameOrder, type MovePlan, type OrderGroup } from "@/lib/board-drag";
 import {
   COLUMN_SORTS,
@@ -307,6 +310,11 @@ export function BoardView({
     });
     if (!plan || sameOrder(cards, plan.groups)) return;
     const snapshot = cards;
+    const completedListId = data.lists.find((item) => item.name === COMPLETED_LIST_NAME)?.id ?? "";
+    const movedIntoCompleted = snapshot.some((card) => {
+      if (card.listId === completedListId) return false;
+      return plan.groups.some((group) => group.listId === completedListId && group.cardIds.includes(card.id));
+    });
     const epoch = ++dragEpoch.current;
     expectedOrder.current = plan.groups;
     setCards(applyOrder(cards, plan.groups));
@@ -320,6 +328,8 @@ export function BoardView({
           setCards(snapshot);
         }
         toast.error(result.error);
+      } else if (movedIntoCompleted) {
+        notifyCardCompleted();
       }
       if (savesInFlight.current === 0) router.refresh();
     });
@@ -338,6 +348,8 @@ export function BoardView({
         canEdit={canEdit}
         onToggleDragLock={toggleDragLock}
       />
+      <CompletedCounterSection counter={data.completedCounter} canEdit={canEdit} />
+      <CompletedDanceToast boardDefault={data.completedCounter.danceGifEnabled} />
       <DndContext
         sensors={sensors}
         collisionDetection={collisionDetection}
@@ -389,6 +401,7 @@ export function BoardView({
                           else {
                             const listId = data.lists.find((item) => item.name === COMPLETED_LIST_NAME)?.id;
                             if (listId) setCards((current) => current.map((item) => (item.id === card.id ? { ...item, listId } : item)));
+                            notifyCardCompleted();
                           }
                           router.refresh();
                         });

@@ -45,6 +45,10 @@ export type BoardCard = {
   historical: boolean;
   /** Short Lifesaver sync line, or null when there is nothing to show. */
   lifesaverNote: string | null;
+  /** True after this card has sat in Re-do's. Those pieces do not count toward the monthly goal. */
+  wentThroughRedo: boolean;
+  /** Full-access quality reject. The completed piece stays on the board and does not count. */
+  qualityExcluded: boolean;
 };
 
 export type BoardData = {
@@ -54,6 +58,7 @@ export type BoardData = {
   labels: LabelView[];
   users: { id: string; name: string; email: string; role: string }[];
   cards: BoardCard[];
+  completedCounter: import("./completed-counter-model").CompletedCounterView;
 };
 
 export type CardDetail = BoardCard & {

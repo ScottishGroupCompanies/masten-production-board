@@ -37,6 +37,8 @@ function card(overrides: Partial<BoardCard> = {}): BoardCard {
     hasPdf: false,
     historical: false,
     lifesaverNote: null,
+    wentThroughRedo: false,
+    qualityExcluded: false,
     ...overrides,
   };
 }

@@ -853,12 +853,18 @@ SQLite. Development uses a local file. Production uses Cloudflare D1. A Turso li
 - `checklists` and `checklist_items`.
 - `attachments` — filename, mime type, and storage key. The Lifesaver PDF is `<invoice>.pdf`.
 - `activity` — who changed what, and when. The bot’s name is `Masten Orders bot`.
+- `completed_piece_events` — one row per card per America/Denver month, using the first time that card entered Completed in that month. Database setup version `8`.
+- `completed_month_totals` — stored monthly piece counts so the history log survives later card edits. The visible log starts with January 2027.
 
 ## Everyday use
 
 The board scrolls sideways across the lists. On a phone, a touch drag starts only after a short press-and-hold, so scrolling a column does not move a card. **Lock dragging** / **Unlock dragging** in the filter bar turns dragging off for this person on this device and remembers that choice.
 
 A circle by the customer name moves that card to Completed. Clicking a card opens it over the board. Closing it leaves the board where it was. `/cards/<id>` still opens the card on its own page.
+
+**Completed pieces this month** sits under the filter bar. Each unique card moved into Completed counts as one piece toward a goal of 130, which full access can change. The count resets at the start of each calendar month in America/Denver. Cards that went through Re-do's do not count. Full access can mark a completed card **Doesn't count (quality)**. Moving a card out of Completed and back in the same month does not add a second piece. Counting starts when this version first sets up the database; cards already in Completed are not backfilled. When the goal is hit, the section says **Goal reached! Team reward earned**. The history log lists stored month totals by year, starting January 2027.
+
+When this browser moves a card into Completed, a small dance animation can play in the corner for about 3 seconds. It ignores clicks and has no sound. **Dance GIF on this browser** turns it off in localStorage. Full access can also change the board default.
 
 Each tile shows the cover photo, the date the card was added, a Lifesaver sync line when one is pending, failed, or completed, and the status of Frame, Top mat, 2nd mat, Glass, and Fillets when that line exists. Notes on the card save while you type. Full access can view, edit, and move every card, and can open Users and Discontinued mats. Marketing can browse every list and card, open details, and view or download pictures and attachments. Marketing cannot drag, edit, change a status, mark ordered, upload, delete, comment, or manage users.
 

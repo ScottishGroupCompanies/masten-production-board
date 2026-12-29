@@ -17,6 +17,7 @@ import {
   editMaterial,
   makeCover,
   moveCardTo,
+  saveQualityExcluded,
   removeCardFile,
   removeMaterial,
   renameCardFile,
@@ -26,6 +27,7 @@ import {
   saveWorkingNotes,
 } from "@/app/actions";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -44,6 +46,8 @@ import { uploadBoardFile } from "@/lib/direct-upload-client";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
 import { boardCardHref, cardBackLink } from "@/lib/card-navigation";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
+import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
+import { notifyCardCompleted } from "@/lib/completed-dance";
 
 type Action = { ok: boolean; error?: string };
 
@@ -200,7 +204,13 @@ export function CardDetailView({
               onChange={(event) => {
                 if (!canEdit) return;
                 const list = board.lists.find((item) => item.id === event.target.value);
-                if (list && list.id !== card.listId) act(() => moveCardTo(card.id, list.name), `Moved to ${list.name}`);
+                if (list && list.id !== card.listId) {
+                  act(async () => {
+                    const result = await moveCardTo(card.id, list.name);
+                    if (result.ok && list.name === COMPLETED_LIST_NAME) notifyCardCompleted();
+                    return result;
+                  }, `Moved to ${list.name}`);
+                }
               }}
               className="w-full min-w-0 max-w-[9.5rem] appearance-none rounded-md border border-zinc-300 bg-white px-3 py-1.5 pr-8 text-sm font-medium text-zinc-900 shadow-sm sm:max-w-[220px]"
             >
@@ -225,6 +235,26 @@ export function CardDetailView({
         </div>
         <PhoneSummary card={card} />
         {card.lifesaverNote ? <p className="text-xs text-zinc-500">{card.lifesaverNote}</p> : null}
+        {card.listName === COMPLETED_LIST_NAME && (canEdit || card.wentThroughRedo || card.qualityExcluded) ? (
+          <div className="rounded-xl border border-zinc-300 bg-white p-4 shadow-sm">
+            {card.wentThroughRedo ? (
+              <p className="text-sm text-zinc-700">This piece went through Re-do&apos;s, so it does not count toward the monthly goal.</p>
+            ) : null}
+            {canEdit ? (
+              <Label className={`${card.wentThroughRedo ? "mt-2" : ""} flex min-h-11 items-center gap-2 text-sm font-normal`}>
+                <Switch
+                  checked={card.qualityExcluded}
+                  onCheckedChange={(excluded) =>
+                    act(() => saveQualityExcluded(card.id, excluded), excluded ? "Marked as doesn't count" : "Counted again")
+                  }
+                />
+                Doesn&apos;t count (quality)
+              </Label>
+            ) : card.qualityExcluded ? (
+              <p className="text-sm text-zinc-700">Doesn&apos;t count (quality)</p>
+            ) : null}
+          </div>
+        ) : null}
 
         <section id="order-pdf" aria-labelledby="order-pdf-heading" className="rounded-xl border border-zinc-300 bg-white p-4 shadow-sm">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

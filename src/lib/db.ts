@@ -435,6 +435,21 @@ CREATE INDEX IF NOT EXISTS lifesaver_events_wo ON lifesaver_status_events(work_o
 CREATE UNIQUE INDEX IF NOT EXISTS lifesaver_events_one_pending
   ON lifesaver_status_events(work_order_number)
   WHERE status = 'pending';
+CREATE TABLE IF NOT EXISTS completed_piece_events (
+  card_id TEXT NOT NULL,
+  year_month TEXT NOT NULL,
+  first_completed_at TEXT NOT NULL,
+  went_through_redo INTEGER NOT NULL DEFAULT 0,
+  quality_excluded INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (card_id, year_month)
+);
+CREATE INDEX IF NOT EXISTS completed_piece_events_month ON completed_piece_events(year_month);
+CREATE TABLE IF NOT EXISTS completed_month_totals (
+  year_month TEXT PRIMARY KEY,
+  piece_count INTEGER NOT NULL,
+  goal INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
 
 export function migrationStatements(): string[] {
@@ -516,6 +531,24 @@ CREATE TABLE IF NOT EXISTS manual_order_lines (
 CREATE INDEX IF NOT EXISTS manual_order_lines_status ON manual_order_lines(stock_status);
 `;
 
+const COMPLETED_COUNTER = `
+CREATE TABLE IF NOT EXISTS completed_piece_events (
+  card_id TEXT NOT NULL,
+  year_month TEXT NOT NULL,
+  first_completed_at TEXT NOT NULL,
+  went_through_redo INTEGER NOT NULL DEFAULT 0,
+  quality_excluded INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (card_id, year_month)
+);
+CREATE INDEX IF NOT EXISTS completed_piece_events_month ON completed_piece_events(year_month);
+CREATE TABLE IF NOT EXISTS completed_month_totals (
+  year_month TEXT PRIMARY KEY,
+  piece_count INTEGER NOT NULL,
+  goal INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`;
+
 const IN_STOCK_PULLS = `
 CREATE TABLE IF NOT EXISTS in_stock_pulls (
   card_id TEXT NOT NULL,
@@ -555,6 +588,11 @@ export async function migrate(): Promise<void> {
   // Existing databases already have SCHEMA applied. Create manual To Order lines
   // even when CREATE TABLE IF NOT EXISTS was recorded under an older setup.
   await execScript(MANUAL_ORDER_LINES);
+  // Existing databases already have SCHEMA applied. Create the completed-piece
+  // counter tables on migrate even when CREATE TABLE IF NOT EXISTS was recorded
+  // under an older setup. These statements are idempotent and do not depend on
+  // the version 7 Ordered History changes.
+  await execScript(COMPLETED_COUNTER);
   await addColumnIfMissing("manual_order_lines", "customer_name", "customer_name TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "phone_cell", "phone_cell TEXT NOT NULL DEFAULT ''");
@@ -569,6 +607,8 @@ export async function migrate(): Promise<void> {
   await addColumnIfMissing("cards", "lifesaver_synced_at", "lifesaver_synced_at TEXT");
   await addColumnIfMissing("cards", "lifesaver_synced_direction", "lifesaver_synced_direction TEXT");
   await addColumnIfMissing("cards", "sb_mat", "sb_mat INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing("cards", "went_through_redo", "went_through_redo INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing("cards", "quality_excluded", "quality_excluded INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("notes", "external_id", "external_id TEXT");
   await addColumnIfMissing("material_lines", "prior_status", "prior_status TEXT");
   await addColumnIfMissing("material_lines", "ordered_by", "ordered_by TEXT");

@@ -17,7 +17,7 @@ import { RETIRED_PASSWORD_HASH } from "./users";
  * for empty retired columns. The column check also runs on a warm process,
  * so a restored empty column is removed without waiting for a new marker.
  */
-export const DATABASE_SETUP_VERSION = "7";
+export const DATABASE_SETUP_VERSION = "8";
 export const DATABASE_READY_META_KEY = "database_ready";
 
 const READY_MARKER_SQL = "select value from meta where key = ?";
@@ -78,6 +78,8 @@ async function setupDatabase(): Promise<void> {
   await canonicalizeOrderPlacedStatus();
   await normalizePackMaterials();
   await renumberSharedInvoices();
+  const { ensureCompletedCounterSetup } = await import("./completed-counter");
+  await ensureCompletedCounterSetup();
 }
 
 export async function seedCatalog(): Promise<{ adminCreated: boolean }> {

@@ -16,6 +16,7 @@ import { ORDER_PLACED, NEW_WORK_ORDERS, placementDecision, placementNote } from 
 import { applyInvoiceNumbering } from "./invoice-numbering";
 import { recordLifesaverListChange } from "./lifesaver-sync";
 import { COMPLETED_LIST_NAME, canonicalListName } from "./board-lists";
+import { recordListChangeForCounter } from "./completed-counter";
 import { isPullableKind, pullItemKey } from "./in-stock";
 import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, resolveDimensions } from "./stock";
 import { shopMoveNote, shopMoveTarget } from "./shop-move";
@@ -221,6 +222,7 @@ export async function createWorkCard(input: CardInput, actor: Actor) {
       if (list.name === COMPLETED_LIST_NAME) {
         await recordLifesaverListChange(tx, { cardId: id, fromList: "", toList: list.name });
       }
+      await recordListChangeForCounter(tx, { cardId: id, fromList: "", toList: list.name });
       await activity(tx, id, actor, "created", `${actor.name} created this card in ${list.name}.`);
       await applyInvoiceNumbering(tx, input.invoiceNumber?.trim() || null);
       return { id, listName: list.name, pieceIndex, materials };
@@ -381,7 +383,10 @@ export async function updateWorkCard(id: string, input: CardInput, actor: Actor)
       if (input.labelNames) changes.push("labels");
       if (input.customFields) changes.push("custom fields");
       if (changes.length) await activity(tx, id, actor, "updated", `${actor.name} updated ${changes.join(", ")}.`);
-      if (movedFrom) await recordLifesaverListChange(tx, { cardId: id, fromList: movedFrom, toList: listName });
+      if (movedFrom) {
+        await recordLifesaverListChange(tx, { cardId: id, fromList: movedFrom, toList: listName });
+        await recordListChangeForCounter(tx, { cardId: id, fromList: movedFrom, toList: listName });
+      }
       if (input.claimLive) {
         await tx.run("update cards set origin = 'live' where id = ? and origin = 'trello'", [id]);
       }
@@ -414,6 +419,7 @@ async function moveCardInTx(tx: Tx, id: string, listName: string, actor: Actor, 
     : `${actor.name} moved this from ${current[0].list_name} to ${list.name}.`;
   await activity(tx, id, actor, "moved", summary);
   await recordLifesaverListChange(tx, { cardId: id, fromList: current[0].list_name, toList: list.name });
+  await recordListChangeForCounter(tx, { cardId: id, fromList: current[0].list_name, toList: list.name });
   return { from: current[0].list_name, to: list.name, changed: true };
 }
 
@@ -468,6 +474,7 @@ export async function saveOrder(groups: { listId: string; cardIds: string[] }[],
       if (item.fromName) {
         await activity(tx, item.cardId, actor, "moved", `${actor.name} moved this from ${item.fromName} to ${item.toName}.`);
         await recordLifesaverListChange(tx, { cardId: item.cardId, fromList: item.fromName, toList: item.toName });
+        await recordListChangeForCounter(tx, { cardId: item.cardId, fromList: item.fromName, toList: item.toName });
       }
     }
   });
