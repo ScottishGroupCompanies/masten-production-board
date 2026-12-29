@@ -29,6 +29,8 @@ export {
   isHistoryMonth,
   isRedoListName,
   monthLabel,
+  shortMonthLabel,
+  counterMonthChoices,
   parseGoal,
   parseYearMonth,
   shopYearMonth,
