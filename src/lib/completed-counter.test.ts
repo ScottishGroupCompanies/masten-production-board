@@ -8,9 +8,11 @@ import {
   completionDecision,
   eventCounts,
   groupHistoryByYear,
+  counterMonthChoices,
   isHistoryMonth,
   parseGoal,
   shopYearMonth,
+  shortMonthLabel,
   uniqueMonthCount,
 } from "./completed-counter";
 
@@ -43,6 +45,31 @@ describe("completed counter month rules", () => {
       [
         [2028, ["2028-01"]],
         [2027, ["2027-02", "2027-01"]],
+      ],
+    );
+  });
+
+  test("month selector lists stored history and the live current month", () => {
+    assert.equal(shortMonthLabel("2026-12"), "Dec");
+    assert.equal(shortMonthLabel("2027-01"), "Jan");
+    const choices = counterMonthChoices(
+      { yearMonth: "2027-03", year: 2027, month: 3, count: 12, goal: 130 },
+      [
+        {
+          year: 2027,
+          months: [
+            { yearMonth: "2027-02", year: 2027, month: 2, count: 110, goal: 130 },
+            { yearMonth: "2027-01", year: 2027, month: 1, count: 98, goal: 130 },
+          ],
+        },
+      ],
+    );
+    assert.deepEqual(
+      choices.map((month) => [month.yearMonth, month.count, month.goal]),
+      [
+        ["2027-01", 98, 130],
+        ["2027-02", 110, 130],
+        ["2027-03", 12, 130],
       ],
     );
   });

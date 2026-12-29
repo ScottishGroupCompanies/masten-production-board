@@ -76,6 +76,22 @@ export function monthLabel(yearMonth: string): string {
   return MONTH_NAMES[month - 1] ?? yearMonth;
 }
 
+export function shortMonthLabel(yearMonth: string): string {
+  return monthLabel(yearMonth).slice(0, 3);
+}
+
+/** Months the slim bar can show: stored history, plus the live current month. */
+export function counterMonthChoices(
+  current: CompletedMonthTotal,
+  history: { year: number; months: CompletedMonthTotal[] }[],
+): CompletedMonthTotal[] {
+  const past = history
+    .flatMap((entry) => entry.months)
+    .filter((month) => month.yearMonth !== current.yearMonth)
+    .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+  return [...past, current];
+}
+
 export function isHistoryMonth(yearMonth: string): boolean {
   return yearMonth >= HISTORY_START_YEAR_MONTH;
 }
