@@ -193,5 +193,22 @@ describe("completed counter database", { concurrency: 1 }, () => {
     await setQualityExcluded(quality.id, false);
     const afterRestore = await getCompletedCounter();
     assert.equal(afterRestore.count, 2);
+
+    // A finished month keeps its stored total when a later quality edit lands.
+    await run(
+      `insert into completed_piece_events (card_id, year_month, first_completed_at, went_through_redo, quality_excluded)
+       values (?, '2026-11', '2026-11-12T18:00:00.000Z', 0, 0)`,
+      [quality.id],
+    );
+    await run(
+      `insert into completed_month_totals (year_month, piece_count, goal, updated_at)
+       values ('2026-11', 4, 130, '2026-12-01T07:00:00.000Z')`,
+    );
+    await setQualityExcluded(quality.id, true);
+    assert.equal(
+      Number((await get<{ piece_count: number }>("select piece_count from completed_month_totals where year_month = '2026-11'"))?.piece_count),
+      4,
+    );
+    assert.equal((await getCompletedCounter()).count, 1);
   });
 });

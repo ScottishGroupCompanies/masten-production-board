@@ -155,7 +155,12 @@ async function monthsForCard(tx: Tx, cardId: string): Promise<string[]> {
 }
 
 async function refreshMonthTotals(tx: Tx, months: string[]): Promise<void> {
-  for (const yearMonth of months) await refreshMonthTotal(tx, yearMonth);
+  const current = shopYearMonth();
+  for (const yearMonth of months) {
+    // Closed months keep the stored total so the history log survives later card edits.
+    if (yearMonth < current) continue;
+    await refreshMonthTotal(tx, yearMonth);
+  }
 }
 
 export async function refreshMonthTotal(tx: Tx, yearMonth: string): Promise<number> {

@@ -49,8 +49,8 @@ export function CompletedDanceToast({ boardDefault }: { boardDefault: boolean })
         key={playId}
         src="/completed-dance.png"
         alt=""
-        width={89}
-        height={185}
+        width={133}
+        height={184}
         className="h-[112px] w-auto drop-shadow-md sm:h-[140px]"
         onError={(event) => {
           const image = event.currentTarget;

@@ -590,8 +590,8 @@ export async function migrate(): Promise<void> {
   await execScript(MANUAL_ORDER_LINES);
   // Existing databases already have SCHEMA applied. Create the completed-piece
   // counter tables on migrate even when CREATE TABLE IF NOT EXISTS was recorded
-  // under an older setup. Version 7 on another branch is unrelated; these
-  // statements are idempotent and do not depend on that work.
+  // under an older setup. These statements are idempotent and do not depend on
+  // the version 7 Ordered History changes.
   await execScript(COMPLETED_COUNTER);
   await addColumnIfMissing("manual_order_lines", "customer_name", "customer_name TEXT NOT NULL DEFAULT ''");
   await addColumnIfMissing("cards", "email", "email TEXT NOT NULL DEFAULT ''");
