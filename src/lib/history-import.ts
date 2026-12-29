@@ -11,7 +11,7 @@ import { resolveDimensions } from "./stock";
 import { assertStorageKey, removeUpload, safeFilename, saveUpload, statUpload, storageKeyFromUrl } from "./storage";
 import { parseTrelloTitle } from "./trello-title";
 import { mapImportedList } from "./trello-lists";
-import { isRedoListName } from "./completed-counter";
+import { isRedoListName } from "./completed-counter-model";
 
 const ACTOR = "Trello history";
 const MAX_CARDS = 100;

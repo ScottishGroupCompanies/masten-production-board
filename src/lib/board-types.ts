@@ -58,7 +58,7 @@ export type BoardData = {
   labels: LabelView[];
   users: { id: string; name: string; email: string; role: string }[];
   cards: BoardCard[];
-  completedCounter: import("./completed-counter").CompletedCounterView;
+  completedCounter: import("./completed-counter-model").CompletedCounterView;
 };
 
 export type CardDetail = BoardCard & {
