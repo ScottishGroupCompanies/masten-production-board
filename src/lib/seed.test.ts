@@ -111,7 +111,9 @@ describe("database cold start", { concurrency: 1 }, () => {
 
     assert.ok(queries.length > 10);
     assert.equal(queries[0], MARKER_SQL);
-    assert.equal(queries.filter((sql) => sql.includes("insert into meta")).length, 1);
+    assert.ok(queries.some((sql) => sql.includes("insert into meta")));
+    assert.equal((await get<{ value: string }>("select value from meta where key = ?", ["completed_monthly_goal"]))?.value, "130");
+    assert.ok((await get<{ value: string }>("select value from meta where key = ?", ["completed_counter_started_at"]))?.value);
     assert.ok(queries.some((sql) => sql.includes("lower(trim(kind))")));
     assert.equal(Number((await get<{ n: number }>("select count(*) as n from lists"))?.n), LISTS.length);
     for (const name of ["On Order Sheet", "Verify Mat Before Ordering", "On Spreadsheet"]) {

@@ -11,6 +11,7 @@ import { resolveDimensions } from "./stock";
 import { assertStorageKey, removeUpload, safeFilename, saveUpload, statUpload, storageKeyFromUrl } from "./storage";
 import { parseTrelloTitle } from "./trello-title";
 import { mapImportedList } from "./trello-lists";
+import { isRedoListName } from "./completed-counter";
 
 const ACTOR = "Trello history";
 const MAX_CARDS = 100;
@@ -893,6 +894,9 @@ async function importOne(card: ImportCard, dryRun: boolean, options: ImportOptio
       await applyChecklists(tx, cardId, card.checklists, true);
       await applyComments(tx, cardId, card.trelloId, card.comments, createdAt);
       await noteOnce(tx, cardId, `Imported Trello card ${card.trelloId}.`);
+      if (isRedoListName(mapped.listName)) {
+        await tx.run("update cards set went_through_redo = 1 where id = ?", [cardId]);
+      }
     } else if (decision.mode === "update") {
       const current = decision.card;
       cardId = current.id;
@@ -931,6 +935,9 @@ async function importOne(card: ImportCard, dryRun: boolean, options: ImportOptio
       await applyChecklists(tx, cardId, card.checklists, true);
       await applyComments(tx, cardId, card.trelloId, card.comments, createdAt);
       await noteOnce(tx, cardId, `Updated historical import from Trello card ${card.trelloId}.`);
+      if (isRedoListName(mapped.listName)) {
+        await tx.run("update cards set went_through_redo = 1 where id = ?", [cardId]);
+      }
     } else {
       const current = decision.card;
       cardId = current.id;

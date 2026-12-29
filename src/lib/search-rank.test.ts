@@ -33,6 +33,8 @@ function card(overrides: Partial<BoardCard> & Pick<BoardCard, "id">): BoardCard 
     hasPdf: false,
     historical: false,
     lifesaverNote: null,
+    wentThroughRedo: false,
+    qualityExcluded: false,
     ...overrides,
   };
 }

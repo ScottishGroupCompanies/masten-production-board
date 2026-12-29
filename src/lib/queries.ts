@@ -14,6 +14,7 @@ import { cardHasSbMat, isMatKind, sbMatNoteForCard, shareMatNote, SB_MAT_NOTE } 
 import { listManualOrderHistory, listManualOrderLines, manualOrderSize } from "./manual-orders";
 import type { InventoryItem } from "./inventory-model";
 import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type InStockLine, type MaterialView, type OrderLine } from "./board-types";
+import { getCompletedCounter } from "./completed-counter";
 
 type CardRow = {
   id: string;
@@ -48,6 +49,8 @@ type CardRow = {
   lifesaver_synced_at?: string | null;
   lifesaver_synced_direction?: string | null;
   sb_mat?: number | null;
+  went_through_redo?: number | null;
+  quality_excluded?: number | null;
 };
 
 function asMaterial(row: {
@@ -213,6 +216,8 @@ export async function getBoard(): Promise<BoardData> {
           coverAttachmentId: coverByCard.get(card.id) ?? null,
           hasPdf: pdfCardIds.has(card.id),
           historical,
+          wentThroughRedo: Number(card.went_through_redo) === 1,
+          qualityExcluded: Number(card.quality_excluded) === 1,
           lifesaverNote: lifesaverNote({
             pending: card.work_order_number ? pendingByWorkOrder.has(card.work_order_number) : false,
             pendingError: card.work_order_number ? (pendingByWorkOrder.get(card.work_order_number) ?? null) : null,
@@ -222,6 +227,7 @@ export async function getBoard(): Promise<BoardData> {
         } satisfies BoardCard;
       })
       .sort((a, b) => a.position - b.position),
+    completedCounter: await getCompletedCounter(),
   };
 }
 

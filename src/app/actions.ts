@@ -265,3 +265,21 @@ export async function moveCardTo(cardId: string, listName: string) {
   const user = await requireWriter();
   return run(cardId, () => writes.moveCard(cardId, listName, { name: user.name, userId: user.id }).then(() => undefined));
 }
+
+export async function saveCompletedGoal(goal: number) {
+  await requireWriter();
+  const { setCompletedGoal } = await import("@/lib/completed-counter");
+  return run(undefined, () => setCompletedGoal(goal));
+}
+
+export async function saveQualityExcluded(cardId: string, excluded: boolean) {
+  const user = await requireWriter();
+  const { setQualityExcluded } = await import("@/lib/completed-counter");
+  return run(cardId, () => setQualityExcluded(cardId, excluded, { name: user.name, userId: user.id }));
+}
+
+export async function saveDanceGifBoardDefault(enabled: boolean) {
+  await requireWriter();
+  const { setDanceGifEnabled } = await import("@/lib/completed-counter");
+  return run(undefined, () => setDanceGifEnabled(enabled));
+}
