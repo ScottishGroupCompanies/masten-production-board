@@ -133,6 +133,41 @@ export async function removeManualOrder(id: string) {
   return run(undefined, () => removeManualOrderLine(id));
 }
 
+export async function setReceivingStatus(
+  items: { materialId: string; cardId: string; manual: boolean }[],
+  status: string,
+) {
+  const user = await requireWriter();
+  const actor = { name: user.name, userId: user.id };
+  return run(undefined, async () => {
+    const { setManualOrderStatus } = await import("@/lib/manual-orders");
+    const { all } = await import("@/lib/db");
+    for (const item of items) {
+      if (!item.manual) {
+        await writes.setMaterialStatus(item.materialId, status, actor);
+        continue;
+      }
+      const manual = await all<{ work_order_number: string; item_code: string; kind: string }>(
+        "select work_order_number, item_code, kind from manual_order_lines where id = ?",
+        [item.materialId],
+      );
+      const row = manual[0];
+      const matches = row?.work_order_number
+        ? await all<{ id: string }>(
+            `select material_lines.id
+             from material_lines join cards on cards.id = material_lines.card_id
+             where cards.work_order_number = ? and material_lines.kind = ? and material_lines.item_code = ?`,
+            [row.work_order_number, row.kind, row.item_code],
+          )
+        : [];
+      if (matches.length) {
+        for (const match of matches) await writes.setMaterialStatus(match.id, status, actor);
+      }
+      await setManualOrderStatus(item.materialId, status, actor);
+    }
+  });
+}
+
 export async function toggleInStockPull(materialId: string, cardId: string) {
   const user = await requireWriter();
   return run(cardId, () => writes.toggleInStockPull(materialId, { name: user.name, userId: user.id }));

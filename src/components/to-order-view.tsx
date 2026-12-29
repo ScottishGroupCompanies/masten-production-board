@@ -7,7 +7,16 @@ import { toast } from "sonner";
 import { changeMaterialStatus, removeManualOrder, toggleManualOrdered, toggleOrdered } from "@/app/actions";
 import { InStockSection } from "@/components/in-stock-section";
 import { ManualOrderDialog } from "@/components/manual-order-dialog";
+import { OrderedHistory } from "@/components/ordered-history";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { statusBucket } from "@/data/board-schema";
 import type { InStockLine, OrderLine } from "@/lib/board-types";
@@ -20,23 +29,29 @@ const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
 export function ToOrderView({
   lines,
+  history,
   inStock,
   revision,
   canEdit,
 }: {
   lines: OrderLine[];
+  history: OrderLine[];
   inStock: InStockLine[];
   revision: string;
   canEdit: boolean;
 }) {
   const router = useRouter();
-  const [showOrdered, setShowOrdered] = useState(false);
   const [query, setQuery] = useState("");
+  const [vendorFilter, setVendorFilter] = useState("");
   const [adding, setAdding] = useState(false);
   const seen = useRef(revision);
-  const visible = lines.filter((line) => statusBucket(line.stockStatus) === (showOrdered ? "on_order" : "to_order"));
+  const visible = lines.filter((line) => statusBucket(line.stockStatus) === "to_order");
   const matched = useMemo(() => filterOrderLines(visible, query), [visible, query]);
-  const groups = useMemo(() => groupLines(matched), [matched]);
+  const vendorChoices = useMemo(() => groupLines(visible).map((group) => group.vendor), [visible]);
+  const groups = useMemo(() => {
+    const grouped = groupLines(matched);
+    return vendorFilter ? grouped.filter((group) => group.vendor === vendorFilter) : grouped;
+  }, [matched, vendorFilter]);
 
   useEffect(() => {
     seen.current = revision;
@@ -76,17 +91,22 @@ export function ToOrderView({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant={showOrdered ? "outline" : "default"} onClick={() => setShowOrdered(false)}>
-              To order ({lines.filter((line) => statusBucket(line.stockStatus) === "to_order").length})
-            </Button>
-            <Button variant={showOrdered ? "default" : "outline"} onClick={() => setShowOrdered(true)}>
-              Order Placed ({lines.filter((line) => statusBucket(line.stockStatus) === "on_order").length})
-            </Button>
             {canEdit ? (
               <Button type="button" className="h-11" onClick={() => setAdding(true)}>
                 Add material
               </Button>
             ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={() => {
+                document.documentElement.dataset.print = "to-order";
+                window.print();
+              }}
+            >
+              Print
+            </Button>
           </div>
         </div>
         <div className="relative mt-4 max-w-xl">
@@ -98,12 +118,24 @@ export function ToOrderView({
             className="h-11 min-h-11"
           />
         </div>
+        <label className="mt-3 block max-w-xl text-sm">
+          Vendor
+          <select
+            className="mt-1 h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base"
+            value={vendorFilter}
+            onChange={(event) => setVendorFilter(event.target.value)}
+            aria-label="Filter by vendor"
+          >
+            <option value="">All vendors</option>
+            {vendorChoices.map((vendor) => (
+              <option key={vendor} value={vendor}>{vendor}</option>
+            ))}
+          </select>
+        </label>
         {groups.length === 0 ? (
           <p className="mt-10 rounded-xl border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
             {query.trim()
               ? "No material or customer on this list matches that search."
-              : showOrdered
-              ? "Nothing is marked Order Placed on an open job."
               : "Nothing to order. Open jobs are in stock, here, or already on a vendor order. Glass, foam, and discontinued mats stay off this list."}
           </p>
         ) : (
@@ -116,7 +148,7 @@ export function ToOrderView({
                 </header>
                 <div className="divide-y md:hidden">
                   {group.lines.map((line) => (
-                    <OrderCard key={line.materialId} line={line} orderedView={showOrdered} canEdit={canEdit} />
+                    <OrderCard key={line.materialId} line={line} orderedView={false} canEdit={canEdit} />
                   ))}
                 </div>
                 <div className="hidden overflow-x-auto md:block">
@@ -134,7 +166,7 @@ export function ToOrderView({
                     </thead>
                     <tbody>
                       {group.lines.map((line) => (
-                        <OrderRow key={line.materialId} line={line} orderedView={showOrdered} canEdit={canEdit} />
+                        <OrderRow key={line.materialId} line={line} orderedView={false} canEdit={canEdit} />
                       ))}
                     </tbody>
                   </table>
@@ -144,6 +176,39 @@ export function ToOrderView({
           </div>
         )}
         </div>
+        <div className="print-only print-to-order mt-4 hidden">
+          <h1 className="text-2xl font-semibold">To order</h1>
+          {groups.map((group) => (
+            <section key={`print-${group.vendor}`} className="print-vendor mt-4">
+              <h2 className="text-xl font-semibold">{group.vendor}</h2>
+              <table className="print-table mt-2 w-full text-left text-sm">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Kind</th>
+                    <th>Size / qty</th>
+                    <th>W.O.</th>
+                    <th>Customer</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.lines.map((line) => (
+                    <tr key={`print-${line.materialId}`}>
+                      <td>{line.itemCode}</td>
+                      <td>{line.kindLabel}</td>
+                      <td>{line.orderSize}</td>
+                      <td>{line.workOrderNumber ?? "—"}</td>
+                      <td>{line.customerName}</td>
+                      <td>{[line.note, line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ))}
+        </div>
+        <OrderedHistory lines={history} canEdit={canEdit} />
         <InStockSection lines={inStock} query={query} canEdit={canEdit} />
         <ManualOrderDialog
           open={adding}
@@ -230,6 +295,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
 function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [confirming, setConfirming] = useState(false);
   return (
     <div>
         {!canEdit ? (
@@ -291,16 +357,16 @@ function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedV
             disabled={pending}
             className="h-11 w-full md:h-7 md:w-auto"
             onClick={() => {
+              if (!orderedView) {
+                setConfirming(true);
+                return;
+              }
               startTransition(async () => {
                 const result = line.manual
-                  ? orderedView
-                    ? await removeManualOrder(line.materialId)
-                    : await toggleManualOrdered(line.materialId)
-                  : orderedView
-                    ? await changeMaterialStatus(line.materialId, "here", line.cardId)
-                    : await toggleOrdered(line.materialId, line.cardId);
+                  ? await removeManualOrder(line.materialId)
+                  : await changeMaterialStatus(line.materialId, "here", line.cardId);
                 if (!result.ok) toast.error(result.error);
-                else toast.success(line.manual && orderedView ? "Removed" : orderedView ? "Marked here" : "Marked Order Placed");
+                else toast.success(line.manual ? "Removed" : "Marked here");
                 router.refresh();
               });
             }}
@@ -308,6 +374,40 @@ function OrderAction({ line, orderedView, canEdit }: { line: OrderLine; orderedV
             {line.manual && orderedView ? "Remove" : orderedView ? "Mark here" : "Mark ordered"}
           </Button>
         )}
+        <Dialog open={confirming} onOpenChange={setConfirming}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Are you sure you ordered this material?</DialogTitle>
+              <DialogDescription>
+                {line.itemCode} for {line.customerName}
+                {line.workOrderNumber ? `, W.O. ${line.workOrderNumber}` : ""}.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" className="h-11" onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                className="h-11"
+                disabled={pending}
+                onClick={() => {
+                  startTransition(async () => {
+                    const result = line.manual
+                      ? await toggleManualOrdered(line.materialId)
+                      : await toggleOrdered(line.materialId, line.cardId);
+                    if (!result.ok) toast.error(result.error);
+                    else toast.success("Marked Order Placed");
+                    setConfirming(false);
+                    router.refresh();
+                  });
+                }}
+              >
+                Yes, ordered
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         {canEdit && line.manual && !orderedView ? (
           <Button
             size="sm"

@@ -146,6 +146,7 @@
   }
   .no-print,
   .to-order-screen,
+  .history-screen,
   .inventory-screen,
   [data-sonner-toaster] {
     display: none !important;
@@ -162,6 +163,20 @@
   .print-table th {
     white-space: nowrap;
     font-weight: 600;
+  }
+  .print-vendor {
+    break-after: page;
+    page-break-after: always;
+  }
+  .print-vendor:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  html[data-print="to-order"] .print-history,
+  html[data-print="to-order"] .print-in-stock,
+  html[data-print="history"] .print-to-order,
+  html[data-print="history"] .print-in-stock {
+    display: none !important;
   }
   a {
     color: inherit;

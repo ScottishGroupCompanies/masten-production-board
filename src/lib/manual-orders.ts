@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { parseKind, type MaterialKind } from "@/data/board-schema";
+import { parseKind, parseStatus, type MaterialKind } from "@/data/board-schema";
 import { CardError, type Actor } from "./board-types";
 import { all, get, run } from "./db";
 import { MANUAL_ORDER_KINDS, type ManualOrderKind } from "./manual-orders-model";
@@ -129,6 +129,28 @@ export async function toggleManualOrderLine(id: string, actor: Actor): Promise<v
   await run(
     "update manual_order_lines set stock_status = 'ordered', prior_status = ?, ordered_by = ?, ordered_at = ?, updated_at = ? where id = ?",
     [line.stock_status, actor.name, now, now, id],
+  );
+}
+
+export async function listManualOrderHistory(): Promise<ManualOrderRow[]> {
+  return all<ManualOrderRow>(
+    `select id, kind, item_code, vendor, size_text, quantity, work_order_number, customer_name, note,
+            stock_status, ordered_by, ordered_at
+     from manual_order_lines
+     where ordered_at is not null and ordered_at != ''
+     order by ordered_at desc`,
+  );
+}
+
+export async function setManualOrderStatus(id: string, status: string, actor: Actor): Promise<void> {
+  const parsed = parseStatus(status);
+  if (!parsed) throw new CardError("Unknown stock status.");
+  const line = await get<ManualOrderRow>("select id, kind, item_code, vendor, size_text, quantity, work_order_number, customer_name, note, stock_status, ordered_by, ordered_at from manual_order_lines where id = ?", [id]);
+  if (!line) throw new CardError("Manual order line not found.", 404);
+  const now = new Date().toISOString();
+  await run(
+    "update manual_order_lines set stock_status = ?, ordered_by = coalesce(ordered_by, ?), ordered_at = coalesce(ordered_at, ?), updated_at = ? where id = ?",
+    [parsed, actor.name, now, now, id],
   );
 }
 

@@ -92,7 +92,7 @@ export function InStockSection({
         </div>
       )}
       </div>
-      <div className="print-only mt-4 hidden">
+      <div className="print-only print-in-stock mt-4 hidden">
         <h1 className="text-2xl font-semibold">In Stock pull list</h1>
         <p className="mt-1 text-sm">
           {remaining} unpulled · {lines.length} mats and fillets on active orders
