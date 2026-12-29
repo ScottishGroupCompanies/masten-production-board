@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { boardCardHref } from "@/lib/card-navigation";
 import { clientMatches, type ClientEntry } from "@/lib/client-directory";
 import { formatRecordDate } from "@/lib/format";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 import { Input } from "@/components/ui/input";
 
 export function ClientsView({ clients, revision }: { clients: ClientEntry[]; revision: string }) {
@@ -133,7 +134,7 @@ function ClientSection({ client }: { client: ClientEntry }) {
               <p className="leading-snug text-zinc-600">
                 {order.invoiceNumber ? `Inv. ${order.invoiceNumber}` : "No invoice"}
                 {order.pieceIndex ? ` · ${order.pieceIndex}/${order.pieceCount || 1}` : ""}
-                {order.size ? ` · ${order.size}` : ""}
+                {order.size ? ` · ${formatDimensionDisplay(order.size)}` : ""}
               </p>
               <p className="line-clamp-3">{order.description || "No description"}</p>
               <p className="text-zinc-600">
@@ -173,7 +174,7 @@ function ClientSection({ client }: { client: ClientEntry }) {
                     <div className="text-sm leading-snug text-zinc-600">
                       {order.invoiceNumber ? `Inv. ${order.invoiceNumber}` : "No invoice"}
                       {order.pieceIndex ? ` · ${order.pieceIndex}/${order.pieceCount || 1}` : ""}
-                      {order.size ? ` · ${order.size}` : ""}
+                      {order.size ? ` · ${formatDimensionDisplay(order.size)}` : ""}
                     </div>
                   </td>
                   <td className="max-w-xs px-4 py-3">

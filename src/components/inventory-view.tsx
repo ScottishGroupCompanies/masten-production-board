@@ -38,6 +38,7 @@ import {
   type ReservedGroup,
   type ReservedOrderLookup,
 } from "@/lib/inventory-model";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 
 const MAT_VENDORS = ["Crescent", "Bainbridge", "Artique"];
 const FILLET_VENDORS = ["Larson", "CDNV", "DC"];
@@ -873,7 +874,7 @@ function DeleteDialog({ item, onClose }: { item: InventoryItem | null; onClose: 
         <DialogHeader>
           <DialogTitle>Delete this piece?</DialogTitle>
           <DialogDescription>
-            {item ? `${item.code}${item.sizeLabel ? ` · ${item.sizeLabel}` : ""} will be removed from inventory.` : ""}
+            {item ? `${item.code}${item.sizeLabel ? ` · ${formatDimensionDisplay(item.sizeLabel)}` : ""} will be removed from inventory.` : ""}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

@@ -24,6 +24,7 @@ import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { boardCardHref } from "@/lib/card-navigation";
 import { canonicalVendorName, vendorMatchKey, vendorSuggestions } from "@/lib/vendor-aliases";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
@@ -213,7 +214,7 @@ export function ToOrderView({
                     <tr key={`print-${line.materialId}`}>
                       <td>{line.itemCode}</td>
                       <td>{line.kindLabel}</td>
-                      <td>{line.orderSize}</td>
+                      <td>{formatDimensionDisplay(line.orderSize)}</td>
                       <td>{line.workOrderNumber ?? "—"}</td>
                       <td>{line.customerName}</td>
                       <td>{[line.note, line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
@@ -246,7 +247,7 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
             {line.itemCode}
             {line.manual ? <span className="ml-2 rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold text-zinc-800">Manual</span> : null}
           </p>
-          <p className="text-zinc-600">{line.kindLabel} · order {line.orderSize}</p>
+          <p className="text-zinc-600">{line.kindLabel} · order {formatDimensionDisplay(line.orderSize)}</p>
           {line.cardId ? (
             <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
           ) : (
@@ -257,7 +258,7 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
               <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
             ) : line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
-            {line.size ? ` · ${line.size}` : ""}
+            {line.size ? ` · ${formatDimensionDisplay(line.size)}` : ""}
             {" · "}{line.listName}
           </p>
           {line.note ? <p className="text-sm text-zinc-700">{line.note}</p> : null}
@@ -281,7 +282,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
         {line.manual ? <div className="mt-1 inline-flex rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold text-zinc-800">Manual</div> : null}
       </td>
       <td className="px-4 py-3">{line.kindLabel}</td>
-      <td className="px-4 py-3 font-medium">{line.orderSize}</td>
+      <td className="px-4 py-3 font-medium">{formatDimensionDisplay(line.orderSize)}</td>
       <td className="px-4 py-3">
         {line.cardId ? (
           <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
@@ -294,7 +295,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
           ) : line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
           {line.pieceCount ? ` · ${line.pieceIndex}/${line.pieceCount}` : ""}
-          {line.orderSize !== line.size && line.size ? ` · piece ${line.size}` : ""}
+          {line.orderSize !== line.size && line.size ? ` · piece ${formatDimensionDisplay(line.size)}` : ""}
           {" · "}{line.listName}
         </div>
       </td>

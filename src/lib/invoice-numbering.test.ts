@@ -85,10 +85,10 @@ describe("invoice work-order numbering", () => {
         invoiceNumber: "20418",
         pieceIndex: 2,
         pieceCount: 2,
-        size: "18x24",
+        size: "18 x 24",
         phone: "303-555-0174",
       }),
-      "Elena Vasquez W.O. 51021 Inv.# 20418 (2/2) 18x24 303-555-0174",
+      "Elena Vasquez W.O. 51021 Inv.# 20418 (2/2) 18 x 24 303-555-0174",
     );
   });
 

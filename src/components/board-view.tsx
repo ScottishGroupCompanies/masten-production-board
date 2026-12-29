@@ -24,6 +24,7 @@ import { archiveCard, createCard, loadCard, moveCardTo, saveOrder } from "@/app/
 import { CardBackButton, CardDetailView } from "@/components/card-detail";
 import { CompletedCounterSection } from "@/components/completed-counter-section";
 import { CompletedDanceToast } from "@/components/completed-dance-toast";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 import { useBoardCardHistory } from "@/components/use-board-card-history";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -870,7 +871,7 @@ function tileSubtitle(card: BoardCard): ReactNode {
     `W.O. ${card.workOrderNumber}`,
     card.invoiceNumber ? `Inv.# ${card.invoiceNumber}` : "",
     card.pieceCount && card.pieceCount > 1 ? `(${card.pieceIndex || 1}/${card.pieceCount})` : "",
-    card.size,
+    formatDimensionDisplay(card.size),
   ].filter(Boolean);
   return (
     <>

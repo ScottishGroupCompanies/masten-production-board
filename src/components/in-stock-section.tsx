@@ -13,6 +13,7 @@ import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { unpulledCount } from "@/lib/in-stock";
 import { canonicalVendorName } from "@/lib/vendor-aliases";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 
 export function InStockSection({
   lines,
@@ -133,7 +134,7 @@ export function InStockSection({
                 <td>{line.itemCode}</td>
                 <td>{canonicalVendorName(line.vendor, lines.map((item) => item.vendor))}</td>
                 <td>{line.kindLabel}</td>
-                <td>{line.orderSize}</td>
+                <td>{formatDimensionDisplay(line.orderSize)}</td>
                 <td>{line.inventoryHint ?? "—"}</td>
                 <td>{[line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
                 <td>{line.workOrderNumber ?? "—"}</td>
@@ -157,7 +158,7 @@ function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: s
         <div className="min-w-0">
           <p className="font-medium">{line.itemCode}</p>
           <p className="text-zinc-600">
-            {canonicalVendorName(line.vendor, vendors)} · {line.kindLabel} · {line.orderSize}
+            {canonicalVendorName(line.vendor, vendors)} · {line.kindLabel} · {formatDimensionDisplay(line.orderSize)}
           </p>
           {line.inventoryHint ? <p className="text-zinc-600">Inventory: {line.inventoryHint}</p> : null}
           {line.shareNote ? <p className="font-medium text-sky-900">{line.shareNote}</p> : null}
@@ -170,7 +171,7 @@ function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: s
               <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
             ) : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
-            {line.size ? ` · ${line.size}` : ""}
+            {line.size ? ` · ${formatDimensionDisplay(line.size)}` : ""}
             {" · "}
             {line.listName}
           </p>
@@ -196,7 +197,7 @@ function InStockRow({ line, vendors, canEdit }: { line: InStockLine; vendors: st
         {line.shareNote ? <div className="text-sm font-medium text-sky-900">{line.shareNote}</div> : null}
         {line.sbMatNote ? <div className="text-sm font-medium text-amber-900">{line.sbMatNote}</div> : null}
       </td>
-      <td className="px-4 py-3 font-medium">{line.orderSize}</td>
+      <td className="px-4 py-3 font-medium">{formatDimensionDisplay(line.orderSize)}</td>
       <td className="px-4 py-3">
         <Link href={boardCardHref(line.cardId)} className="underline">
           {line.customerName}
@@ -207,7 +208,7 @@ function InStockRow({ line, vendors, canEdit }: { line: InStockLine; vendors: st
           ) : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
           {line.pieceCount ? ` · ${line.pieceIndex}/${line.pieceCount}` : ""}
-          {line.orderSize !== line.size && line.size ? ` · piece ${line.size}` : ""}
+          {line.orderSize !== line.size && line.size ? ` · piece ${formatDimensionDisplay(line.size)}` : ""}
           {" · "}
           {line.listName}
         </div>

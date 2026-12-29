@@ -13,6 +13,7 @@ import { materialCodeMatches } from "@/lib/board-search";
 import { formatStamp } from "@/lib/format";
 import { boardCardHref } from "@/lib/card-navigation";
 import { canonicalVendorName, vendorMatchKey } from "@/lib/vendor-aliases";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 
 function orderedShopDate(iso: string | null): string {
   if (!iso) return "No order date";
@@ -164,7 +165,7 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
                                 {line.itemCode}
                                 {line.manual ? <span className="ml-2 rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold">Manual</span> : null}
                               </p>
-                              <p className="text-zinc-600">{line.kindLabel} · {line.orderSize}</p>
+                              <p className="text-zinc-600">{line.kindLabel} · {formatDimensionDisplay(line.orderSize)}</p>
                               {line.cardId ? (
                                 <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
                               ) : (
@@ -231,7 +232,7 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
                       <tr key={`print-${line.materialId}`}>
                         <td>{line.itemCode}</td>
                         <td>{line.kindLabel}</td>
-                        <td>{line.orderSize}</td>
+                        <td>{formatDimensionDisplay(line.orderSize)}</td>
                         <td>{line.workOrderNumber ?? "—"}</td>
                         <td>{line.customerName}</td>
                         <td>{statusLabel(line.stockStatus)}</td>
