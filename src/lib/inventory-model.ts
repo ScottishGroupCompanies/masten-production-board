@@ -1,4 +1,5 @@
 import { materialCodeMatches } from "./board-search";
+import { formatDimensionDisplay } from "./dimension-display";
 
 export const INVENTORY_KINDS = ["mat", "fillet"] as const;
 export type InventoryKind = (typeof INVENTORY_KINDS)[number];
@@ -155,9 +156,9 @@ export function inventorySizeText(
   item: Pick<InventoryItem, "kind" | "sizeLabel" | "width" | "height" | "pieces" | "stickLengths" | "totalFootage">,
 ): string {
   if (item.kind === "mat") {
-    if (item.sizeLabel) return item.sizeLabel;
-    if (item.width && item.height) return `${item.width} x ${item.height}`;
-    return item.width || item.height || "";
+    if (item.sizeLabel) return formatDimensionDisplay(item.sizeLabel);
+    if (item.width && item.height) return formatDimensionDisplay(`${item.width} x ${item.height}`);
+    return formatDimensionDisplay(item.width || item.height || "");
   }
   const bits = [
     item.width ? `${item.width}"` : "",

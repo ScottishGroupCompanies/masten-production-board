@@ -1,17 +1,19 @@
 "use client";
 
-import { useMemo, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { toggleInStockPull } from "@/app/actions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { InStockLine } from "@/lib/board-types";
 import { boardCardHref } from "@/lib/card-navigation";
 import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { unpulledCount } from "@/lib/in-stock";
 import { canonicalVendorName } from "@/lib/vendor-aliases";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 
 export function InStockSection({
   lines,
@@ -22,11 +24,19 @@ export function InStockSection({
   query: string;
   canEdit: boolean;
 }) {
-  const matched = useMemo(() => filterInStockLines(lines, query), [lines, query]);
+  const [stockQuery, setStockQuery] = useState(query);
+  const matched = useMemo(() => filterInStockLines(lines, stockQuery), [lines, stockQuery]);
   const remaining = unpulledCount(lines);
   return (
-    <section className="mt-10" aria-labelledby="in-stock-heading">
+    <section aria-labelledby="in-stock-heading">
       <div className="print:hidden">
+      <Input
+        value={stockQuery}
+        onChange={(event) => setStockQuery(event.target.value)}
+        placeholder="Material code or customer"
+        aria-label="Search in stock"
+        className="mb-4 h-11 max-w-xl"
+      />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="in-stock-heading" className="text-3xl font-semibold leading-snug">
@@ -45,7 +55,10 @@ export function InStockSection({
             type="button"
             variant="outline"
             className="no-print h-11"
-            onClick={() => window.print()}
+            onClick={() => {
+              document.documentElement.dataset.print = "in-stock";
+              window.print();
+            }}
           >
             Print
           </Button>
@@ -95,7 +108,7 @@ export function InStockSection({
       <div className="print-only print-in-stock mt-4 hidden">
         <h1 className="text-2xl font-semibold">In Stock pull list</h1>
         <p className="mt-1 text-sm">
-          {remaining} unpulled · {lines.length} mats and fillets on active orders
+          {unpulledCount(matched)} unpulled · {matched.length} mats and fillets on active orders
         </p>
         <table className="print-table mt-4 w-full border-collapse text-left text-xs">
           <thead>
@@ -115,13 +128,13 @@ export function InStockSection({
             </tr>
           </thead>
           <tbody>
-            {lines.map((line) => (
+            {matched.map((line) => (
               <tr key={`print-${line.materialId}`}>
                 <td>{line.pulled ? "Pulled" : "Unpulled"}</td>
                 <td>{line.itemCode}</td>
                 <td>{canonicalVendorName(line.vendor, lines.map((item) => item.vendor))}</td>
                 <td>{line.kindLabel}</td>
-                <td>{line.orderSize}</td>
+                <td>{formatDimensionDisplay(line.orderSize)}</td>
                 <td>{line.inventoryHint ?? "—"}</td>
                 <td>{[line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
                 <td>{line.workOrderNumber ?? "—"}</td>
@@ -145,7 +158,7 @@ function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: s
         <div className="min-w-0">
           <p className="font-medium">{line.itemCode}</p>
           <p className="text-zinc-600">
-            {canonicalVendorName(line.vendor, vendors)} · {line.kindLabel} · {line.orderSize}
+            {canonicalVendorName(line.vendor, vendors)} · {line.kindLabel} · {formatDimensionDisplay(line.orderSize)}
           </p>
           {line.inventoryHint ? <p className="text-zinc-600">Inventory: {line.inventoryHint}</p> : null}
           {line.shareNote ? <p className="font-medium text-sky-900">{line.shareNote}</p> : null}
@@ -154,9 +167,11 @@ function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: s
             {line.customerName}
           </Link>
           <p className="leading-snug text-zinc-600">
-            {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
+            {line.workOrderNumber ? (
+              <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+            ) : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
-            {line.size ? ` · ${line.size}` : ""}
+            {line.size ? ` · ${formatDimensionDisplay(line.size)}` : ""}
             {" · "}
             {line.listName}
           </p>
@@ -182,16 +197,18 @@ function InStockRow({ line, vendors, canEdit }: { line: InStockLine; vendors: st
         {line.shareNote ? <div className="text-sm font-medium text-sky-900">{line.shareNote}</div> : null}
         {line.sbMatNote ? <div className="text-sm font-medium text-amber-900">{line.sbMatNote}</div> : null}
       </td>
-      <td className="px-4 py-3 font-medium">{line.orderSize}</td>
+      <td className="px-4 py-3 font-medium">{formatDimensionDisplay(line.orderSize)}</td>
       <td className="px-4 py-3">
         <Link href={boardCardHref(line.cardId)} className="underline">
           {line.customerName}
         </Link>
         <div className="text-sm leading-snug text-zinc-600">
-          {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
+          {line.workOrderNumber ? (
+            <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+          ) : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
           {line.pieceCount ? ` · ${line.pieceIndex}/${line.pieceCount}` : ""}
-          {line.orderSize !== line.size && line.size ? ` · piece ${line.size}` : ""}
+          {line.orderSize !== line.size && line.size ? ` · piece ${formatDimensionDisplay(line.size)}` : ""}
           {" · "}
           {line.listName}
         </div>

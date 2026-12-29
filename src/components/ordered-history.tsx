@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { setReceivingStatus } from "@/app/actions";
@@ -10,7 +11,9 @@ import { STOCK_STATUSES, statusLabel } from "@/data/board-schema";
 import type { OrderLine } from "@/lib/board-types";
 import { materialCodeMatches } from "@/lib/board-search";
 import { formatStamp } from "@/lib/format";
+import { boardCardHref } from "@/lib/card-navigation";
 import { canonicalVendorName, vendorMatchKey } from "@/lib/vendor-aliases";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 
 function orderedShopDate(iso: string | null): string {
   if (!iso) return "No order date";
@@ -24,12 +27,15 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [vendorFilter, setVendorFilter] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [batchStatus, setBatchStatus] = useState("here");
   const [pending, startTransition] = useTransition();
   const spellings = lines.map((line) => line.vendor);
-  const matched = useMemo(() => filterHistory(lines, query, from, to), [lines, query, from, to]);
-  const groups = useMemo(() => groupHistory(matched, spellings), [matched, spellings]);
+  const matched = useMemo(() => filterHistory(lines, query, from, to, vendorFilter, spellings), [lines, query, from, to, vendorFilter, spellings]);
+  const showAllBatches = Boolean(query.trim() || from || to);
+  const groups = useMemo(() => groupHistory(matched, spellings, showAllBatches), [matched, spellings, showAllBatches]);
+  const vendorChoices = useMemo(() => groupHistory(lines, spellings, true).map((group) => group.vendor), [lines, spellings]);
 
   function toggle(id: string) {
     setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
@@ -52,7 +58,7 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
   }
 
   return (
-    <section className="mt-10" aria-labelledby="ordered-history-heading">
+    <section aria-labelledby="ordered-history-heading">
       <div className="history-screen">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -74,8 +80,19 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
             Print / Save as PDF
           </Button>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="W.O., customer, code, vendor, or note" aria-label="Search ordered history" className="h-11" />
+          <select
+            className="h-11 rounded-lg border border-input bg-transparent px-2.5 text-base"
+            value={vendorFilter}
+            onChange={(event) => setVendorFilter(event.target.value)}
+            aria-label="Filter history by vendor"
+          >
+            <option value="">All vendors</option>
+            {vendorChoices.map((vendor) => (
+              <option key={vendor} value={vendor}>{vendor}</option>
+            ))}
+          </select>
           <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Ordered from" className="h-11" />
           <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Ordered to" className="h-11" />
         </div>
@@ -104,6 +121,11 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
               <section key={group.vendor} className="overflow-hidden rounded-xl border bg-card">
                 <header className="border-b bg-[#f7f3ea] px-4 py-3">
                   <h3 className="text-2xl font-semibold leading-snug">{group.vendor}</h3>
+                  {group.hiddenBatches > 0 ? (
+                    <p className="text-sm text-zinc-700">
+                      Showing latest batch, {group.hiddenBatches} older batch{group.hiddenBatches === 1 ? "" : "es"} hidden; use date range to see older
+                    </p>
+                  ) : null}
                 </header>
                 {group.dates.map((batch) => (
                   <div key={`${group.vendor}-${batch.date}`} className="border-b last:border-b-0">
@@ -143,9 +165,17 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
                                 {line.itemCode}
                                 {line.manual ? <span className="ml-2 rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold">Manual</span> : null}
                               </p>
-                              <p className="text-zinc-600">{line.kindLabel} · {line.orderSize}</p>
-                              <p className="font-medium">{line.customerName}</p>
-                              <p className="text-zinc-600">{line.workOrderNumber ? `W.O. ${line.workOrderNumber}` : "No W.O."}</p>
+                              <p className="text-zinc-600">{line.kindLabel} · {formatDimensionDisplay(line.orderSize)}</p>
+                              {line.cardId ? (
+                                <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
+                              ) : (
+                                <p className="font-medium">{line.customerName}</p>
+                              )}
+                              <p className="text-zinc-600">
+                                {line.cardId && line.workOrderNumber ? (
+                                  <Link href={boardCardHref(line.cardId)} className="underline">W.O. {line.workOrderNumber}</Link>
+                                ) : line.workOrderNumber ? `W.O. ${line.workOrderNumber}` : "No W.O."}
+                              </p>
                               {line.note ? <p>{line.note}</p> : null}
                               <p className="text-zinc-600">
                                 {statusLabel(line.stockStatus)}
@@ -202,7 +232,7 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
                       <tr key={`print-${line.materialId}`}>
                         <td>{line.itemCode}</td>
                         <td>{line.kindLabel}</td>
-                        <td>{line.orderSize}</td>
+                        <td>{formatDimensionDisplay(line.orderSize)}</td>
                         <td>{line.workOrderNumber ?? "—"}</td>
                         <td>{line.customerName}</td>
                         <td>{statusLabel(line.stockStatus)}</td>
@@ -220,12 +250,13 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
   );
 }
 
-function filterHistory(lines: OrderLine[], query: string, from: string, to: string): OrderLine[] {
+function filterHistory(lines: OrderLine[], query: string, from: string, to: string, vendorFilter: string, spellings: string[]): OrderLine[] {
   const text = query.trim().toLowerCase();
   return lines.filter((line) => {
     const date = orderedShopDate(line.orderedAt);
     if (from && date < from) return false;
     if (to && date > to) return false;
+    if (vendorFilter && canonicalVendorName(line.vendor, spellings) !== vendorFilter) return false;
     if (!text) return true;
     return (
       line.customerName.toLowerCase().includes(text) ||
@@ -238,7 +269,7 @@ function filterHistory(lines: OrderLine[], query: string, from: string, to: stri
   });
 }
 
-function groupHistory(lines: OrderLine[], spellings: string[]) {
+function groupHistory(lines: OrderLine[], spellings: string[], showAllBatches: boolean) {
   const vendors = new Map<string, OrderLine[]>();
   for (const line of lines) {
     const key = vendorMatchKey(line.vendor) || line.vendor;
@@ -254,11 +285,14 @@ function groupHistory(lines: OrderLine[], spellings: string[]) {
       bucket.push(line);
       dates.set(date, bucket);
     }
+    const batches = [...dates.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([date, batch]) => ({ date, lines: batch }));
+    const visible = showAllBatches ? batches : batches.slice(0, 1);
     return {
       vendor: canonicalVendorName(group[0]?.vendor ?? "", spellings),
-      dates: [...dates.entries()]
-        .sort((a, b) => b[0].localeCompare(a[0]))
-        .map(([date, batch]) => ({ date, lines: batch })),
+      hiddenBatches: showAllBatches ? 0 : Math.max(0, batches.length - 1),
+      dates: visible,
     };
   }).sort((a, b) => a.vendor.localeCompare(b.vendor));
 }

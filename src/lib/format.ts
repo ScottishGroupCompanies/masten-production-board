@@ -1,3 +1,5 @@
+import { formatDimensionDisplay } from "./dimension-display";
+
 export function cardTitle(card: {
   customerName: string;
   workOrderNumber: string | null;
@@ -13,7 +15,7 @@ export function cardTitle(card: {
     `W.O. ${card.workOrderNumber}`,
     `Inv.# ${card.invoiceNumber || "—"}`,
     `(${card.pieceIndex || 1}/${card.pieceCount || 1})`,
-    card.size,
+    formatDimensionDisplay(card.size),
     card.phone,
   ].filter((part) => part && part.trim().length > 0);
   return parts.join(" ");

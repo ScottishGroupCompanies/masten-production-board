@@ -34,10 +34,10 @@ describe("labeled phones", () => {
         invoiceNumber: "20243",
         pieceIndex: 1,
         pieceCount: 1,
-        size: "16x20",
+        size: "16 x 20",
         phone: stored.phone,
       }),
-      "Elena Vasquez W.O. 26523 Inv.# 20243 (1/1) 16x20 303-555-0101",
+      "Elena Vasquez W.O. 26523 Inv.# 20243 (1/1) 16 x 20 303-555-0101",
     );
   });
 

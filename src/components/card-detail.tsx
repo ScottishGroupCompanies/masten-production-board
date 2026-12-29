@@ -46,6 +46,7 @@ import { uploadBoardFile } from "@/lib/direct-upload-client";
 import type { BoardData, CardDetail, MaterialView } from "@/lib/board-types";
 import { boardCardHref, cardBackLink } from "@/lib/card-navigation";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
 import { notifyCardCompleted } from "@/lib/completed-dance";
 
@@ -385,7 +386,7 @@ export function CardDetailView({
               </p>
             ) : null}
             <DarkField name="email" label="Email" type="email" autoComplete="email" defaultValue={card.email} />
-            <DarkField name="size" label="Dimensions" defaultValue={card.size} />
+            <DarkField name="size" label="Dimensions" defaultValue={canEdit ? card.size : formatDimensionDisplay(card.size)} />
             <DarkField name="workOrder" label="W.O. #" defaultValue={card.workOrderNumber ?? ""} />
             <DarkField name="invoice" label="Invoice #" defaultValue={card.invoiceNumber ?? ""} />
             <DarkField name="piece" label="Piece" defaultValue={String(card.pieceIndex ?? 1)} />

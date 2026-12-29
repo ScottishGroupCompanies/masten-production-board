@@ -24,6 +24,7 @@ import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { boardCardHref } from "@/lib/card-navigation";
 import { canonicalVendorName, vendorMatchKey, vendorSuggestions } from "@/lib/vendor-aliases";
+import { formatDimensionDisplay } from "@/lib/dimension-display";
 
 const VENDOR_ORDER = ["Larson", "Crescent", "Bainbridge", "Artique", "CDNV"];
 
@@ -33,12 +34,14 @@ export function ToOrderView({
   inStock,
   revision,
   canEdit,
+  tab,
 }: {
   lines: OrderLine[];
   history: OrderLine[];
   inStock: InStockLine[];
   revision: string;
   canEdit: boolean;
+  tab: "order" | "history" | "stock";
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -75,10 +78,22 @@ export function ToOrderView({
   return (
     <div className="h-full overflow-y-auto print:h-auto print:overflow-visible">
       <div className="mx-auto max-w-6xl p-4">
+        <div className="no-print mb-4 flex flex-wrap gap-2">
+          <Button variant={tab === "order" ? "default" : "outline"} className="h-11" onClick={() => router.push("/to-order?tab=order")}>
+            To Order
+          </Button>
+          <Button variant={tab === "history" ? "default" : "outline"} className="h-11" onClick={() => router.push("/to-order?tab=history")}>
+            Ordered History
+          </Button>
+          <Button variant={tab === "stock" ? "default" : "outline"} className="h-11" onClick={() => router.push("/to-order?tab=stock")}>
+            In Stock
+          </Button>
+        </div>
+        {tab === "order" ? (
         <div className="to-order-screen">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-semibold leading-snug">To order</h1>
+            <h1 className="text-3xl font-semibold leading-snug">Ordering</h1>
             <p className="mt-1 max-w-2xl text-base leading-relaxed text-muted-foreground">
               Lines that still need to be ordered, grouped by vendor. Frames are included until someone marks them in stock. Glass and foam are not, and discontinued mats are not.
               {canEdit ? "" : " You can look, and you cannot mark anything ordered."}
@@ -176,6 +191,8 @@ export function ToOrderView({
           </div>
         )}
         </div>
+        ) : null}
+        {tab === "order" ? (
         <div className="print-only print-to-order mt-4 hidden">
           <h1 className="text-2xl font-semibold">To order</h1>
           {groups.map((group) => (
@@ -197,7 +214,7 @@ export function ToOrderView({
                     <tr key={`print-${line.materialId}`}>
                       <td>{line.itemCode}</td>
                       <td>{line.kindLabel}</td>
-                      <td>{line.orderSize}</td>
+                      <td>{formatDimensionDisplay(line.orderSize)}</td>
                       <td>{line.workOrderNumber ?? "—"}</td>
                       <td>{line.customerName}</td>
                       <td>{[line.note, line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
@@ -208,8 +225,9 @@ export function ToOrderView({
             </section>
           ))}
         </div>
-        <OrderedHistory lines={history} canEdit={canEdit} />
-        <InStockSection lines={inStock} query={query} canEdit={canEdit} />
+        ) : null}
+        {tab === "history" ? <OrderedHistory lines={history} canEdit={canEdit} /> : null}
+        {tab === "stock" ? <InStockSection lines={inStock} query={query} canEdit={canEdit} /> : null}
         <ManualOrderDialog
           open={adding}
           onClose={() => setAdding(false)}
@@ -229,16 +247,18 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
             {line.itemCode}
             {line.manual ? <span className="ml-2 rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold text-zinc-800">Manual</span> : null}
           </p>
-          <p className="text-zinc-600">{line.kindLabel} · order {line.orderSize}</p>
+          <p className="text-zinc-600">{line.kindLabel} · order {formatDimensionDisplay(line.orderSize)}</p>
           {line.cardId ? (
             <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
           ) : (
             <p className="font-medium">{line.customerName}</p>
           )}
           <p className="leading-snug text-zinc-600">
-            {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
+            {line.cardId && line.workOrderNumber ? (
+              <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+            ) : line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
-            {line.size ? ` · ${line.size}` : ""}
+            {line.size ? ` · ${formatDimensionDisplay(line.size)}` : ""}
             {" · "}{line.listName}
           </p>
           {line.note ? <p className="text-sm text-zinc-700">{line.note}</p> : null}
@@ -262,7 +282,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
         {line.manual ? <div className="mt-1 inline-flex rounded-md bg-zinc-200 px-1.5 py-0.5 text-xs font-semibold text-zinc-800">Manual</div> : null}
       </td>
       <td className="px-4 py-3">{line.kindLabel}</td>
-      <td className="px-4 py-3 font-medium">{line.orderSize}</td>
+      <td className="px-4 py-3 font-medium">{formatDimensionDisplay(line.orderSize)}</td>
       <td className="px-4 py-3">
         {line.cardId ? (
           <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
@@ -270,10 +290,12 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
           <span className="font-medium">{line.customerName}</span>
         )}
         <div className="text-sm leading-snug text-zinc-600">
-          {line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
+          {line.cardId && line.workOrderNumber ? (
+            <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+          ) : line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
           {line.pieceCount ? ` · ${line.pieceIndex}/${line.pieceCount}` : ""}
-          {line.orderSize !== line.size && line.size ? ` · piece ${line.size}` : ""}
+          {line.orderSize !== line.size && line.size ? ` · piece ${formatDimensionDisplay(line.size)}` : ""}
           {" · "}{line.listName}
         </div>
       </td>

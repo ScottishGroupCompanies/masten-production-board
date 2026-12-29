@@ -45,7 +45,7 @@ export function AppShell({
             Board
           </BoardHomeLink>
           <NavLink href="/to-order" active={active === "order"}>
-            To order
+            Ordering
           </NavLink>
           <NavLink href="/inventory" active={active === "inventory"}>
             Inventory
