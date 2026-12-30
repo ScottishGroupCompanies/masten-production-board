@@ -18,7 +18,7 @@ import { recordLifesaverListChange } from "./lifesaver-sync";
 import { COMPLETED_LIST_NAME, canonicalListName } from "./board-lists";
 import { recordListChangeForCounter } from "./completed-counter";
 import { isPullableKind, pullItemKey } from "./in-stock";
-import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, resolveDimensions } from "./stock";
+import { coerceStatus, defaultStatusFor, descriptionSaysDiscontinued, discontinuedStems, FRAME_KINDS, resolveDimensions } from "./stock";
 import { shopMoveNote, shopMoveTarget } from "./shop-move";
 
 async function activity(tx: Tx, cardId: string, actor: Actor, kind: string, summary: string) {
@@ -51,15 +51,16 @@ export function normalizeMaterials(
       kind,
       itemCode,
       vendor: (line.vendor ?? "").trim(),
+      description: (line.description ?? "").trim(),
       stockStatus: coerceStatus(kind, itemCode, status, lineStems),
       recordDiscontinued: discontinued,
     };
   });
   if (ensureDefaults && !parsed.some((line) => line.kind === "frame")) {
-    parsed.unshift({ kind: "frame", itemCode: "Unspecified", vendor: "", stockStatus: "not_in_stock", recordDiscontinued: false });
+    parsed.unshift({ kind: "frame", itemCode: "Unspecified", vendor: "", description: "", stockStatus: "not_in_stock", recordDiscontinued: false });
   }
   if (ensureDefaults && !parsed.some((line) => line.kind === "glazing")) {
-    parsed.push({ kind: "glazing", itemCode: "Unspecified", vendor: "", stockStatus: "in_stock", recordDiscontinued: false });
+    parsed.push({ kind: "glazing", itemCode: "Unspecified", vendor: "", description: "", stockStatus: "in_stock", recordDiscontinued: false });
   }
   for (const line of parsed) {
     if (!line.itemCode) throw new CardError("Every material line needs an item code.");
@@ -134,7 +135,7 @@ async function writeChildren(
   labels: string[] | null,
   assignees: string[] | null,
   fields: { fieldId: string; label: string }[] | null,
-  materials: { kind: MaterialKind; itemCode: string; vendor: string; stockStatus: StockStatus }[] | null,
+  materials: { kind: MaterialKind; itemCode: string; vendor: string; stockStatus: StockStatus; description?: string }[] | null,
 ) {
   if (labels) {
     await tx.run("delete from card_labels where card_id = ?", [cardId]);
@@ -153,11 +154,27 @@ async function writeChildren(
     }
   }
   if (materials) {
+    const previous = await tx.all<{ kind: string; item_code: string; description: string; metal_override: number | null }>(
+      "select kind, item_code, description, metal_override from material_lines where card_id = ?",
+      [cardId],
+    );
     await tx.run("delete from material_lines where card_id = ?", [cardId]);
     for (const [index, line] of materials.entries()) {
+      const matchIndex = previous.findIndex((row) => row.kind === line.kind && row.item_code === line.itemCode);
+      const match = matchIndex >= 0 ? previous.splice(matchIndex, 1)[0] : undefined;
       await tx.run(
-        "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status) values (?, ?, ?, ?, ?, ?, ?)",
-        [randomUUID(), cardId, index, line.kind, line.itemCode, line.vendor, line.stockStatus],
+        "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status, description, metal_override) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          randomUUID(),
+          cardId,
+          index,
+          line.kind,
+          line.itemCode,
+          line.vendor,
+          line.stockStatus,
+          line.description || match?.description || "",
+          match?.metal_override ?? null,
+        ],
       );
     }
   }
@@ -434,13 +451,27 @@ export async function reconcileShopProgress(tx: Tx, cardId: string, actor: Actor
     [cardId],
   );
   if (!card[0] || Number(card[0].archived) === 1 || card[0].origin === "trello") return;
-  const lines = await tx.all<{ kind: string; stock_status: string }>(
-    "select kind, stock_status from material_lines where card_id = ?",
+  const lines = await tx.all<{
+    kind: string;
+    stock_status: string;
+    item_code: string;
+    vendor: string;
+    description: string;
+    metal_override: number | null;
+  }>(
+    "select kind, stock_status, item_code, vendor, description, metal_override from material_lines where card_id = ?",
     [cardId],
   );
   const target = shopMoveTarget(
     card[0].list_name,
-    lines.map((line) => ({ kind: line.kind, stockStatus: line.stock_status })),
+    lines.map((line) => ({
+      kind: line.kind,
+      stockStatus: line.stock_status,
+      itemCode: line.item_code,
+      vendor: line.vendor,
+      description: line.description,
+      metalOverride: line.metal_override,
+    })),
   );
   if (!target) return;
   await moveCardInTx(tx, cardId, target, actor, shopMoveNote(card[0].list_name, target));
@@ -517,38 +548,64 @@ export async function reconcileOrderPlacement(tx: Tx, cardId: string, actor: Act
   );
   if (!card[0]) return;
   if (card[0].origin === "trello") return;
-  const lines = await tx.all<{ kind: string; stock_status: string }>(
-    "select kind, stock_status from material_lines where card_id = ?",
+  const cardRow = await tx.all<{ work_order_number: string | null }>(
+    "select work_order_number from cards where id = ?",
     [cardId],
   );
+  const lines = await tx.all<{ kind: string; stock_status: string; item_code: string }>(
+    "select kind, stock_status, item_code from material_lines where card_id = ?",
+    [cardId],
+  );
+  const pulls = await tx.all<{ kind: string; item_key: string }>(
+    "select kind, item_key from in_stock_pulls where card_id = ? and pulled = 1",
+    [cardId],
+  );
+  const pulled = new Set(pulls.map((row) => `${parseKind(row.kind) ?? row.kind}\n${row.item_key}`));
+  const workOrder = cardRow[0]?.work_order_number?.trim() ?? "";
+  const manual = workOrder
+    ? await tx.all<{ kind: string; stock_status: string }>(
+        "select kind, stock_status from manual_order_lines where work_order_number = ?",
+        [workOrder],
+      )
+    : [];
   const decision = placementDecision({
     listName: card[0].list_name,
     autoOrderPlaced: Number(card[0].auto_order_placed) === 1,
-    lines: lines.map((line) => ({ kind: line.kind, stockStatus: line.stock_status })),
+    lines: [
+      ...lines.map((line) => ({
+        kind: line.kind,
+        stockStatus: line.stock_status,
+        pulled: pulled.has(`${parseKind(line.kind) ?? line.kind}\n${pullItemKey(line.item_code)}`),
+      })),
+      ...manual.map((line) => ({ kind: line.kind, stockStatus: line.stock_status })),
+    ],
   });
   if (decision === "stay") return;
   const targetName = decision === "place" ? ORDER_PLACED : NEW_WORK_ORDERS;
-  const target = await tx.all<{ id: string }>("select id from lists where name = ?", [targetName]);
-  if (!target[0]) return;
-  const position = await tx.all<{ position: number }>(
-    "select coalesce(max(position), -1000) as position from cards where list_id = ?",
-    [target[0].id],
-  );
-  const now = new Date().toISOString();
-  await tx.run("update cards set list_id = ?, position = ?, auto_order_placed = ?, updated_at = ? where id = ?", [
-    target[0].id,
-    Number(position[0]?.position ?? 0) + 1000,
+  const note = placementNote(decision);
+  await moveCardInTx(tx, cardId, targetName, actor, note);
+  await tx.run("update cards set auto_order_placed = ?, updated_at = ? where id = ?", [
     decision === "place" ? 1 : 0,
-    now,
+    new Date().toISOString(),
     cardId,
   ]);
-  const note = placementNote(decision);
-  await activity(tx, cardId, actor, "moved", `${actor.name} moved this from ${card[0].list_name} to ${targetName}. ${note}`);
-  await recordLifesaverListChange(tx, { cardId, fromList: card[0].list_name, toList: targetName });
   await tx.run(
     "insert into notes (id, card_id, author_name, author_user_id, body, created_at) values (?, ?, ?, ?, ?, ?)",
-    [randomUUID(), cardId, actor.name, actor.userId, note, now],
+    [randomUUID(), cardId, actor.name, actor.userId, note, new Date().toISOString()],
   );
+}
+
+export async function reconcilePlacementForWorkOrder(workOrderNumber: string, actor: Actor) {
+  const workOrder = workOrderNumber.trim();
+  if (!workOrder) return;
+  const cards = await all<{ id: string }>(
+    `select cards.id from cards join lists on lists.id = cards.list_id
+     where cards.work_order_number = ? and cards.archived = 0 and lists.kind = 'production'`,
+    [workOrder],
+  );
+  for (const card of cards) {
+    await transaction((tx) => reconcileOrderPlacement(tx, card.id, actor));
+  }
 }
 
 export async function setMaterialStatus(materialId: string, status: string, actor: Actor) {
@@ -706,11 +763,32 @@ export async function addMaterial(cardId: string, input: { kind: string; itemCod
     if (!card[0]) throw new CardError("Card not found.", 404);
     const position = await tx.all<{ position: number }>("select coalesce(max(position), -1) as position from material_lines where card_id = ?", [cardId]);
     await tx.run(
-      "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status) values (?, ?, ?, ?, ?, ?, ?)",
-      [randomUUID(), cardId, Number(position[0]?.position ?? -1) + 1, line.kind, line.itemCode, line.vendor, line.stockStatus],
+      "insert into material_lines (id, card_id, position, kind, item_code, vendor, stock_status, description) values (?, ?, ?, ?, ?, ?, ?, ?)",
+      [randomUUID(), cardId, Number(position[0]?.position ?? -1) + 1, line.kind, line.itemCode, line.vendor, line.stockStatus, line.description],
     );
     await activity(tx, cardId, actor, "material_status", `${actor.name} added ${line.itemCode} (${kindLabel(line.kind)}) as ${statusLabel(line.stockStatus)}.`);
     await reconcileShopProgress(tx, cardId, actor);
+  });
+}
+
+export async function setMetalOverride(materialId: string, metal: boolean, actor: Actor) {
+  await transaction(async (tx) => {
+    const line = await tx.all<{ card_id: string; item_code: string; kind: string }>(
+      "select card_id, item_code, kind from material_lines where id = ?",
+      [materialId],
+    );
+    if (!line[0]) throw new CardError("Material line not found.", 404);
+    if (!FRAME_KINDS.has(line[0].kind as MaterialKind)) throw new CardError("Only a frame line can be marked metal.");
+    await tx.run("update material_lines set metal_override = ? where id = ?", [metal ? 1 : 0, materialId]);
+    await activity(
+      tx,
+      line[0].card_id,
+      actor,
+      "updated",
+      `${actor.name} marked ${line[0].item_code} as ${metal ? "a metal frame" : "not a metal frame"}.`,
+    );
+    await tx.run("update cards set updated_at = ? where id = ?", [new Date().toISOString(), line[0].card_id]);
+    await reconcileShopProgress(tx, line[0].card_id, actor);
   });
 }
 
@@ -1071,6 +1149,7 @@ export async function toggleInStockPull(materialId: string, actor: Actor) {
         ? `${actor.name} marked ${current.item_code} (${kindLabel(kind)}) pulled from stored stock.`
         : `${actor.name} marked ${current.item_code} (${kindLabel(kind)}) unpulled.`,
     );
+    await reconcileOrderPlacement(tx, current.card_id, actor);
   });
 }
 

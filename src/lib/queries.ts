@@ -15,6 +15,8 @@ import { listManualOrderHistory, listManualOrderLines, manualOrderSize } from ".
 import type { InventoryItem } from "./inventory-model";
 import { TRELLO_ORIGIN, type BoardCard, type BoardData, type CardDetail, type InStockLine, type MaterialView, type OrderLine } from "./board-types";
 import { getCompletedCounter } from "./completed-counter";
+import { looksLikeMetalFrame } from "./metal-frame";
+import { stackedWarningForLine } from "./stacked-frame";
 
 type CardRow = {
   id: string;
@@ -60,7 +62,11 @@ function asMaterial(row: {
   vendor: string;
   stock_status: string;
   position: number;
+  description?: string | null;
+  metal_override?: number | null;
 }): MaterialView {
+  const description = row.description ?? "";
+  const metalOverride = row.metal_override == null ? null : Number(row.metal_override);
   return {
     id: row.id,
     kind: row.kind as MaterialKind,
@@ -68,7 +74,32 @@ function asMaterial(row: {
     vendor: row.vendor,
     stockStatus: row.stock_status as StockStatus,
     position: Number(row.position),
+    description,
+    metalOverride,
+    metal: looksLikeMetalFrame({
+      kind: row.kind,
+      itemCode: row.item_code,
+      vendor: row.vendor,
+      description,
+      metalOverride,
+    }),
   };
+}
+
+async function kindsByCard(cardIds: string[]): Promise<Map<string, { kind: string }[]>> {
+  const unique = [...new Set(cardIds.filter(Boolean))];
+  const map = new Map<string, { kind: string }[]>();
+  if (!unique.length) return map;
+  const rows = await all<{ card_id: string; kind: string }>(
+    `select card_id, kind from material_lines where card_id in (${unique.map(() => "?").join(", ")})`,
+    unique,
+  );
+  for (const row of rows) {
+    const bucket = map.get(row.card_id) ?? [];
+    bucket.push({ kind: row.kind });
+    map.set(row.card_id, bucket);
+  }
+  return map;
 }
 
 export async function getBoard(): Promise<BoardData> {
@@ -94,7 +125,7 @@ export async function getBoard(): Promise<BoardData> {
     { sql: "select * from cards" },
     { sql: "select card_id, label_id from card_labels" },
     { sql: "select card_id, user_id from card_assignees" },
-    { sql: "select id, card_id, kind, item_code, vendor, stock_status, position from material_lines order by position" },
+    { sql: "select id, card_id, kind, item_code, vendor, stock_status, position, description, metal_override from material_lines order by position" },
     { sql: "select distinct card_id from attachments where mime_type = 'application/pdf' or filename like '%.pdf'" },
     { sql: "select id, card_id, mime_type from attachments where is_cover = 1" },
     { sql: "select max(updated_at) as revision, count(*) as n from cards" },
@@ -107,7 +138,7 @@ export async function getBoard(): Promise<BoardData> {
     CardRow[],
     { card_id: string; label_id: string }[],
     { card_id: string; user_id: string }[],
-    { id: string; card_id: string; kind: string; item_code: string; vendor: string; stock_status: string; position: number }[],
+    { id: string; card_id: string; kind: string; item_code: string; vendor: string; stock_status: string; position: number; description: string; metal_override: number | null }[],
     { card_id: string }[],
     { id: string; card_id: string; mime_type: string }[],
     { revision: string | null; n: number | bigint }[],
@@ -410,6 +441,8 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
     stock_status: string;
     ordered_by: string | null;
     ordered_at: string | null;
+    description: string;
+    metal_override: number | null;
     card_id: string;
     origin: string | null;
     customer_name: string;
@@ -428,7 +461,7 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
     shared_mats: string;
   }>(
     `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
-            material_lines.ordered_by, material_lines.ordered_at,
+            material_lines.ordered_by, material_lines.ordered_at, material_lines.description, material_lines.metal_override,
             cards.id as card_id, cards.origin, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
             cards.piece_count, cards.size, cards.phone, cards.due_date, cards.sb_mat, cards.art_description, cards.working_notes, cards.shared_mats,
             lists.name as list_name, lists.kind as list_kind
@@ -496,10 +529,26 @@ export async function getToOrder(): Promise<{ today: string; lines: OrderLine[] 
         : null,
       manual: false,
       note: null,
+      stackedWarning: false,
+      metalFrame: looksLikeMetalFrame({
+        kind: row.kind,
+        itemCode: row.item_code,
+        vendor: row.vendor,
+        description: row.description,
+        metalOverride: row.metal_override,
+      }),
     };
     });
   const manual = await manualOrderLines(matUses, stems);
-  return { today, lines: [...lines, ...manual] };
+  return { today, lines: await withOrderFlags([...lines, ...manual]) };
+}
+
+async function withOrderFlags(lines: OrderLine[]): Promise<OrderLine[]> {
+  const kinds = await kindsByCard(lines.map((line) => line.cardId));
+  return lines.map((line) => ({
+    ...line,
+    stackedWarning: stackedWarningForLine(line.kind, kinds.get(line.cardId) ?? []),
+  }));
 }
 
 async function manualOrderLines(
@@ -577,6 +626,8 @@ async function manualOrderLines(
         sbMatNote: isMatKind(row.kind) && workOrder && sbOrders.has(workOrder) ? SB_MAT_NOTE : null,
         manual: true,
         note: row.note || null,
+        stackedWarning: false,
+        metalFrame: looksLikeMetalFrame({ kind: row.kind, itemCode: row.item_code, vendor: row.vendor }),
       };
     });
 }
@@ -592,6 +643,8 @@ export async function getOrderedHistory(): Promise<OrderLine[]> {
     stock_status: string;
     ordered_by: string | null;
     ordered_at: string | null;
+    description: string;
+    metal_override: number | null;
     card_id: string;
     origin: string | null;
     customer_name: string;
@@ -606,7 +659,7 @@ export async function getOrderedHistory(): Promise<OrderLine[]> {
     list_kind: string;
   }>(
     `select material_lines.id, material_lines.kind, material_lines.item_code, material_lines.vendor, material_lines.stock_status,
-            material_lines.ordered_by, material_lines.ordered_at,
+            material_lines.ordered_by, material_lines.ordered_at, material_lines.description, material_lines.metal_override,
             cards.id as card_id, cards.origin, cards.customer_name, cards.work_order_number, cards.invoice_number, cards.piece_index,
             cards.piece_count, cards.size, cards.phone, cards.due_date, lists.name as list_name, lists.kind as list_kind
      from material_lines
@@ -659,6 +712,14 @@ export async function getOrderedHistory(): Promise<OrderLine[]> {
         sbMatNote: null,
         manual: false,
         note: null,
+        stackedWarning: false,
+        metalFrame: looksLikeMetalFrame({
+          kind: row.kind,
+          itemCode: row.item_code,
+          vendor: row.vendor,
+          description: row.description,
+          metalOverride: row.metal_override,
+        }),
       } satisfies OrderLine;
     });
   const manualRows = await listManualOrderHistory();
@@ -707,9 +768,11 @@ export async function getOrderedHistory(): Promise<OrderLine[]> {
         sbMatNote: null,
         manual: true,
         note: row.note || null,
+        stackedWarning: false,
+        metalFrame: looksLikeMetalFrame({ kind: row.kind, itemCode: row.item_code, vendor: row.vendor }),
       } satisfies OrderLine;
     });
-  return [...cardLines, ...manual];
+  return withOrderFlags([...cardLines, ...manual]);
 }
 
 export async function getInStock(): Promise<{ today: string; lines: InStockLine[]; revision: string }> {
@@ -830,12 +893,15 @@ export async function getInStock(): Promise<{ today: string; lines: InStockLine[
           : null,
         manual: false,
         note: null,
+        stackedWarning: false,
+        metalFrame: false,
       };
     }),
   );
+  const flagged = await withOrderFlags(lines);
   return {
     today,
-    lines,
+    lines: flagged as InStockLine[],
     revision: `${revisionRow?.revision ?? ""}:${Number(revisionRow?.n ?? 0)}:${meta?.value ?? ""}`,
   };
 }

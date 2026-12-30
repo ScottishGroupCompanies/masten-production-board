@@ -7,6 +7,10 @@ export type MaterialView = {
   vendor: string;
   stockStatus: StockStatus;
   position: number;
+  description: string;
+  /** null means use detection. 1 forces metal. 0 forces not metal. */
+  metalOverride: number | null;
+  metal: boolean;
 };
 
 export type LabelView = { id: string; name: string; color: string };
@@ -111,6 +115,9 @@ export type OrderLine = {
   /** Staff-added To Order line, not taken from a card material. */
   manual: boolean;
   note: string | null;
+  /** Live stacked-frame / fillet warning for this order. */
+  stackedWarning: boolean;
+  metalFrame: boolean;
 };
 
 /** In Stock mat or fillet on an active order, with the shop pull mark. */

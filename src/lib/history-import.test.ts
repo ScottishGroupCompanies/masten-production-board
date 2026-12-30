@@ -321,7 +321,7 @@ describe("historical import", { concurrency: 1 }, () => {
     assert.equal(oldMat?.stock_status, "in_stock");
 
     await run("update material_lines set stock_status = 'in_stock' where id = ?", ["mat-live"]);
-    await run("update material_lines set stock_status = 'in_stock' where card_id = ? and kind = 'frame'", [liveMatCard.id]);
+    await run("update material_lines set stock_status = 'ordered' where card_id = ? and kind = 'frame'", [liveMatCard.id]);
     await transaction(async (tx) => {
       await reconcileOrderPlacement(tx, liveMatCard.id, actor);
     });

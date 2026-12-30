@@ -1,5 +1,6 @@
 import { statusBucket } from "@/data/board-schema";
 import { FRAME_KINDS, MAT_KINDS, PACK_KINDS } from "./stock";
+import { looksLikeMetalFrame } from "./metal-frame";
 import type { MaterialKind } from "@/data/board-schema";
 
 /** Stored list names, in board order. */
@@ -43,7 +44,26 @@ export const CLOSE_LIST = "Close";
 const CHOP_STATUSES = new Set(["here_needs_join", "here_cut_join", "in_stock_chop_join", "cut_join"]);
 const JOINED_STATUSES = new Set(["joined", "here_joined"]);
 
-export type ShopMoveLine = { kind: string; stockStatus: string };
+export type ShopMoveLine = {
+  kind: string;
+  stockStatus: string;
+  itemCode?: string;
+  vendor?: string | null;
+  description?: string | null;
+  metalOverride?: number | null;
+};
+
+function frameIsJoined(line: ShopMoveLine): boolean {
+  if (JOINED_STATUSES.has(line.stockStatus) || line.stockStatus === "here_metal") return true;
+  if (line.stockStatus !== "here") return false;
+  return looksLikeMetalFrame({
+    kind: line.kind,
+    itemCode: line.itemCode ?? "",
+    vendor: line.vendor,
+    description: line.description,
+    metalOverride: line.metalOverride,
+  });
+}
 
 function isFrame(kind: string): boolean {
   return FRAME_KINDS.has(kind as MaterialKind);
@@ -92,7 +112,7 @@ export function shopMoveTarget(listName: string, lines: ShopMoveLine[]): string 
   const frame = frames[0];
   let target: string | null = null;
   if (frames.every((line) => CHOP_STATUSES.has(line.stockStatus))) target = CHOP_AND_JOIN_LIST;
-  else if (frames.every((line) => JOINED_STATUSES.has(line.stockStatus))) target = mats.length ? MATTING_LIST : CLOSE_LIST;
+  else if (frames.every((line) => frameIsJoined(line))) target = mats.length ? MATTING_LIST : CLOSE_LIST;
   if (!target || !frame) return null;
 
   const current = listIndex(listName);

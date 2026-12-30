@@ -19,10 +19,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { statusBucket } from "@/data/board-schema";
-import type { InStockLine, OrderLine } from "@/lib/board-types";
+import type { BoardData, InStockLine, OrderLine } from "@/lib/board-types";
+import { OrderingCardLink, OrderingCardModal } from "@/components/ordering-card-modal";
+import { StackedFrameNote } from "@/components/stacked-frame-warning";
 import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
-import { boardCardHref } from "@/lib/card-navigation";
 import { canonicalVendorName, vendorMatchKey, vendorSuggestions } from "@/lib/vendor-aliases";
 import { formatDimensionDisplay } from "@/lib/dimension-display";
 
@@ -35,6 +36,8 @@ export function ToOrderView({
   revision,
   canEdit,
   tab,
+  board,
+  initialCardId = null,
 }: {
   lines: OrderLine[];
   history: OrderLine[];
@@ -42,11 +45,38 @@ export function ToOrderView({
   revision: string;
   canEdit: boolean;
   tab: "order" | "history" | "stock";
+  board: BoardData;
+  initialCardId?: string | null;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [vendorFilter, setVendorFilter] = useState("");
   const [adding, setAdding] = useState(false);
+  const [openCardId, setOpenCardId] = useState<string | null>(initialCardId);
+
+  useEffect(() => {
+    const onPop = () => setOpenCardId(new URL(window.location.href).searchParams.get("card"));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  function openCard(id: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("card", id);
+    window.history.pushState({ orderingCard: true }, "", url);
+    setOpenCardId(id);
+  }
+
+  function closeCard() {
+    if (window.history.state?.orderingCard) {
+      window.history.back();
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete("card");
+    window.history.replaceState({}, "", url);
+    setOpenCardId(null);
+  }
   const seen = useRef(revision);
   const visible = lines.filter((line) => statusBucket(line.stockStatus) === "to_order");
   const matched = useMemo(() => filterOrderLines(visible, query), [visible, query]);
@@ -163,7 +193,7 @@ export function ToOrderView({
                 </header>
                 <div className="divide-y md:hidden">
                   {group.lines.map((line) => (
-                    <OrderCard key={line.materialId} line={line} orderedView={false} canEdit={canEdit} />
+                    <OrderCard key={line.materialId} line={line} orderedView={false} canEdit={canEdit} onOpenCard={openCard} />
                   ))}
                 </div>
                 <div className="hidden overflow-x-auto md:block">
@@ -181,7 +211,7 @@ export function ToOrderView({
                     </thead>
                     <tbody>
                       {group.lines.map((line) => (
-                        <OrderRow key={line.materialId} line={line} orderedView={false} canEdit={canEdit} />
+                        <OrderRow key={line.materialId} line={line} orderedView={false} canEdit={canEdit} onOpenCard={openCard} />
                       ))}
                     </tbody>
                   </table>
@@ -217,7 +247,7 @@ export function ToOrderView({
                       <td>{formatDimensionDisplay(line.orderSize)}</td>
                       <td>{line.workOrderNumber ?? "—"}</td>
                       <td>{line.customerName}</td>
-                      <td>{[line.note, line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
+                      <td>{[line.note, line.shareNote, line.sbMatNote, line.stackedWarning ? "This may be a stacked frame. Please measure before ordering" : null].filter(Boolean).join(" ") || "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -226,8 +256,9 @@ export function ToOrderView({
           ))}
         </div>
         ) : null}
-        {tab === "history" ? <OrderedHistory lines={history} canEdit={canEdit} /> : null}
-        {tab === "stock" ? <InStockSection lines={inStock} query={query} canEdit={canEdit} /> : null}
+        {tab === "history" ? <OrderedHistory lines={history} canEdit={canEdit} onOpenCard={openCard} /> : null}
+        {tab === "stock" ? <InStockSection lines={inStock} query={query} canEdit={canEdit} onOpenCard={openCard} /> : null}
+        <OrderingCardModal cardId={openCardId} board={board} canEdit={canEdit} onClose={closeCard} onOpenCard={openCard} />
         <ManualOrderDialog
           open={adding}
           onClose={() => setAdding(false)}
@@ -238,7 +269,7 @@ export function ToOrderView({
   );
 }
 
-function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
+function OrderCard({ line, orderedView, canEdit, onOpenCard }: { line: OrderLine; orderedView: boolean; canEdit: boolean; onOpenCard: (id: string) => void }) {
   return (
     <div className="space-y-2 px-4 py-3 text-sm">
       <div className="flex items-start justify-between gap-3">
@@ -249,19 +280,20 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
           </p>
           <p className="text-zinc-600">{line.kindLabel} · order {formatDimensionDisplay(line.orderSize)}</p>
           {line.cardId ? (
-            <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
+            <OrderingCardLink cardId={line.cardId} className="font-medium underline" onOpenCard={onOpenCard}>{line.customerName}</OrderingCardLink>
           ) : (
             <p className="font-medium">{line.customerName}</p>
           )}
           <p className="leading-snug text-zinc-600">
             {line.cardId && line.workOrderNumber ? (
-              <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+              <OrderingCardLink cardId={line.cardId} className="underline" onOpenCard={onOpenCard}>W.O.{line.workOrderNumber}</OrderingCardLink>
             ) : line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
             {line.size ? ` · ${formatDimensionDisplay(line.size)}` : ""}
             {" · "}{line.listName}
           </p>
           {line.note ? <p className="text-sm text-zinc-700">{line.note}</p> : null}
+          {line.stackedWarning ? <StackedFrameNote /> : null}
           <MatNotes shareNote={line.shareNote} sbMatNote={line.sbMatNote} />
         </div>
         <p className={`shrink-0 ${line.overdue ? "font-semibold text-red-700" : "text-zinc-700"}`}>
@@ -274,7 +306,7 @@ function OrderCard({ line, orderedView, canEdit }: { line: OrderLine; orderedVie
   );
 }
 
-function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView: boolean; canEdit: boolean }) {
+function OrderRow({ line, orderedView, canEdit, onOpenCard }: { line: OrderLine; orderedView: boolean; canEdit: boolean; onOpenCard: (id: string) => void }) {
   return (
     <tr className="border-t">
       <td className="px-4 py-3 font-medium">
@@ -285,13 +317,13 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
       <td className="px-4 py-3 font-medium">{formatDimensionDisplay(line.orderSize)}</td>
       <td className="px-4 py-3">
         {line.cardId ? (
-          <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
+          <OrderingCardLink cardId={line.cardId} className="font-medium underline" onOpenCard={onOpenCard}>{line.customerName}</OrderingCardLink>
         ) : (
           <span className="font-medium">{line.customerName}</span>
         )}
         <div className="text-sm leading-snug text-zinc-600">
           {line.cardId && line.workOrderNumber ? (
-            <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+            <OrderingCardLink cardId={line.cardId} className="underline" onOpenCard={onOpenCard}>W.O.{line.workOrderNumber}</OrderingCardLink>
           ) : line.workOrderNumber ? `W.O.${line.workOrderNumber}` : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
           {line.pieceCount ? ` · ${line.pieceIndex}/${line.pieceCount}` : ""}
@@ -301,6 +333,7 @@ function OrderRow({ line, orderedView, canEdit }: { line: OrderLine; orderedView
       </td>
       <td className="px-4 py-3">
         {line.note ? <p className="text-sm text-zinc-700">{line.note}</p> : null}
+        {line.stackedWarning ? <StackedFrameNote /> : null}
         <MatNotes shareNote={line.shareNote} sbMatNote={line.sbMatNote} />
       </td>
       <td className={`px-4 py-3 ${line.overdue ? "font-semibold text-red-700" : ""}`}>

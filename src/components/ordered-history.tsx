@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { setReceivingStatus } from "@/app/actions";
@@ -11,7 +10,9 @@ import { STOCK_STATUSES, statusLabel } from "@/data/board-schema";
 import type { OrderLine } from "@/lib/board-types";
 import { materialCodeMatches } from "@/lib/board-search";
 import { formatStamp } from "@/lib/format";
-import { boardCardHref } from "@/lib/card-navigation";
+import { OrderingCardLink } from "@/components/ordering-card-modal";
+import { StackedFrameNote } from "@/components/stacked-frame-warning";
+import { metalHereLabel } from "@/lib/metal-frame";
 import { canonicalVendorName, vendorMatchKey } from "@/lib/vendor-aliases";
 import { formatDimensionDisplay } from "@/lib/dimension-display";
 
@@ -22,7 +23,7 @@ function orderedShopDate(iso: string | null): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(date);
 }
 
-export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit: boolean }) {
+export function OrderedHistory({ lines, canEdit, onOpenCard }: { lines: OrderLine[]; canEdit: boolean; onOpenCard: (id: string) => void }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
@@ -167,18 +168,19 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
                               </p>
                               <p className="text-zinc-600">{line.kindLabel} · {formatDimensionDisplay(line.orderSize)}</p>
                               {line.cardId ? (
-                                <Link href={boardCardHref(line.cardId)} className="font-medium underline">{line.customerName}</Link>
+                                <OrderingCardLink cardId={line.cardId} className="font-medium underline" onOpenCard={onOpenCard}>{line.customerName}</OrderingCardLink>
                               ) : (
                                 <p className="font-medium">{line.customerName}</p>
                               )}
                               <p className="text-zinc-600">
                                 {line.cardId && line.workOrderNumber ? (
-                                  <Link href={boardCardHref(line.cardId)} className="underline">W.O. {line.workOrderNumber}</Link>
+                                  <OrderingCardLink cardId={line.cardId} className="underline" onOpenCard={onOpenCard}>W.O. {line.workOrderNumber}</OrderingCardLink>
                                 ) : line.workOrderNumber ? `W.O. ${line.workOrderNumber}` : "No W.O."}
                               </p>
                               {line.note ? <p>{line.note}</p> : null}
+                              {line.stackedWarning ? <StackedFrameNote /> : null}
                               <p className="text-zinc-600">
-                                {statusLabel(line.stockStatus)}
+                                {metalHereLabel(line.stockStatus, line.metalFrame) ?? statusLabel(line.stockStatus)}
                                 {line.orderedBy ? ` · ${line.orderedBy}` : ""}
                                 {line.orderedAt ? ` · ${formatStamp(line.orderedAt)}` : ""}
                               </p>
@@ -235,8 +237,8 @@ export function OrderedHistory({ lines, canEdit }: { lines: OrderLine[]; canEdit
                         <td>{formatDimensionDisplay(line.orderSize)}</td>
                         <td>{line.workOrderNumber ?? "—"}</td>
                         <td>{line.customerName}</td>
-                        <td>{statusLabel(line.stockStatus)}</td>
-                        <td>{[line.note, line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
+                        <td>{metalHereLabel(line.stockStatus, line.metalFrame) ?? statusLabel(line.stockStatus)}</td>
+                        <td>{[line.note, line.shareNote, line.sbMatNote, line.stackedWarning ? "This may be a stacked frame. Please measure before ordering" : null].filter(Boolean).join(" ") || "—"}</td>
                       </tr>
                     ))}
                   </tbody>

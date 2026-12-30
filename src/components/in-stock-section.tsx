@@ -1,14 +1,14 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { toggleInStockPull } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { InStockLine } from "@/lib/board-types";
-import { boardCardHref } from "@/lib/card-navigation";
+import { OrderingCardLink } from "@/components/ordering-card-modal";
+import { StackedFrameNote } from "@/components/stacked-frame-warning";
 import { formatShopDate, formatStamp } from "@/lib/format";
 import { materialCodeMatches } from "@/lib/board-search";
 import { unpulledCount } from "@/lib/in-stock";
@@ -19,10 +19,12 @@ export function InStockSection({
   lines,
   query,
   canEdit,
+  onOpenCard,
 }: {
   lines: InStockLine[];
   query: string;
   canEdit: boolean;
+  onOpenCard: (id: string) => void;
 }) {
   const [stockQuery, setStockQuery] = useState(query);
   const matched = useMemo(() => filterInStockLines(lines, stockQuery), [lines, stockQuery]);
@@ -80,7 +82,7 @@ export function InStockSection({
           </header>
           <div className="divide-y lg:hidden print:hidden">
             {matched.map((line) => (
-              <InStockCard key={line.materialId} line={line} vendors={matched.map((item) => item.vendor)} canEdit={canEdit} />
+              <InStockCard key={line.materialId} line={line} vendors={matched.map((item) => item.vendor)} canEdit={canEdit} onOpenCard={onOpenCard} />
             ))}
           </div>
           <div className="hidden overflow-x-auto lg:block print:hidden">
@@ -97,7 +99,7 @@ export function InStockSection({
               </thead>
               <tbody>
                 {matched.map((line) => (
-                  <InStockRow key={line.materialId} line={line} vendors={matched.map((item) => item.vendor)} canEdit={canEdit} />
+                  <InStockRow key={line.materialId} line={line} vendors={matched.map((item) => item.vendor)} canEdit={canEdit} onOpenCard={onOpenCard} />
                 ))}
               </tbody>
             </table>
@@ -136,7 +138,7 @@ export function InStockSection({
                 <td>{line.kindLabel}</td>
                 <td>{formatDimensionDisplay(line.orderSize)}</td>
                 <td>{line.inventoryHint ?? "—"}</td>
-                <td>{[line.shareNote, line.sbMatNote].filter(Boolean).join(" ") || "—"}</td>
+                <td>{[line.shareNote, line.sbMatNote, line.stackedWarning ? "This may be a stacked frame. Please measure before ordering" : null].filter(Boolean).join(" ") || "—"}</td>
                 <td>{line.workOrderNumber ?? "—"}</td>
                 <td>{line.invoiceNumber ?? "—"}</td>
                 <td>{line.customerName}</td>
@@ -151,7 +153,7 @@ export function InStockSection({
   );
 }
 
-function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: string[]; canEdit: boolean }) {
+function InStockCard({ line, vendors, canEdit, onOpenCard }: { line: InStockLine; vendors: string[]; canEdit: boolean; onOpenCard: (id: string) => void }) {
   return (
     <div className={`space-y-2 px-4 py-3 text-sm ${line.pulled ? "bg-zinc-50" : ""}`}>
       <div className="flex items-start justify-between gap-3">
@@ -163,12 +165,13 @@ function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: s
           {line.inventoryHint ? <p className="text-zinc-600">Inventory: {line.inventoryHint}</p> : null}
           {line.shareNote ? <p className="font-medium text-sky-900">{line.shareNote}</p> : null}
           {line.sbMatNote ? <p className="font-medium text-amber-900">{line.sbMatNote}</p> : null}
-          <Link href={boardCardHref(line.cardId)} className="underline">
+          <OrderingCardLink cardId={line.cardId} className="underline" onOpenCard={onOpenCard}>
             {line.customerName}
-          </Link>
+          </OrderingCardLink>
+          {line.stackedWarning ? <StackedFrameNote /> : null}
           <p className="leading-snug text-zinc-600">
             {line.workOrderNumber ? (
-              <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+              <OrderingCardLink cardId={line.cardId} className="underline" onOpenCard={onOpenCard}>W.O.{line.workOrderNumber}</OrderingCardLink>
             ) : "No W.O."}
             {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
             {line.size ? ` · ${formatDimensionDisplay(line.size)}` : ""}
@@ -186,7 +189,7 @@ function InStockCard({ line, vendors, canEdit }: { line: InStockLine; vendors: s
   );
 }
 
-function InStockRow({ line, vendors, canEdit }: { line: InStockLine; vendors: string[]; canEdit: boolean }) {
+function InStockRow({ line, vendors, canEdit, onOpenCard }: { line: InStockLine; vendors: string[]; canEdit: boolean; onOpenCard: (id: string) => void }) {
   return (
     <tr className={`border-t ${line.pulled ? "bg-zinc-50 text-zinc-600" : ""}`}>
       <td className="whitespace-nowrap px-4 py-3 font-medium">{line.itemCode}</td>
@@ -199,12 +202,13 @@ function InStockRow({ line, vendors, canEdit }: { line: InStockLine; vendors: st
       </td>
       <td className="px-4 py-3 font-medium">{formatDimensionDisplay(line.orderSize)}</td>
       <td className="px-4 py-3">
-        <Link href={boardCardHref(line.cardId)} className="underline">
+        <OrderingCardLink cardId={line.cardId} className="underline" onOpenCard={onOpenCard}>
           {line.customerName}
-        </Link>
+        </OrderingCardLink>
+        {line.stackedWarning ? <StackedFrameNote /> : null}
         <div className="text-sm leading-snug text-zinc-600">
           {line.workOrderNumber ? (
-            <Link href={boardCardHref(line.cardId)} className="underline">W.O.{line.workOrderNumber}</Link>
+            <OrderingCardLink cardId={line.cardId} className="underline" onOpenCard={onOpenCard}>W.O.{line.workOrderNumber}</OrderingCardLink>
           ) : "No W.O."}
           {line.invoiceNumber ? ` · Inv.${line.invoiceNumber}` : ""}
           {line.pieceCount ? ` · ${line.pieceIndex}/${line.pieceCount}` : ""}
