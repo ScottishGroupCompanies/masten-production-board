@@ -266,6 +266,18 @@ describe("order placed move", () => {
     ];
     assert.equal(placementDecision({ listName: "Verified Orders", autoOrderPlaced: false, lines }), "place");
     assert.equal(placementDecision({ listName: "New Work Orders", autoOrderPlaced: false, lines }), "place");
+    assert.equal(
+      placementDecision({
+        listName: "Verified Orders",
+        autoOrderPlaced: false,
+        lines: [
+          { kind: "frame", stockStatus: "in_stock" },
+          { kind: "top_mat", stockStatus: "in_stock" },
+          { kind: "glazing", stockStatus: "in_stock" },
+        ],
+      }),
+      "place",
+    );
     assert.match(placementNote("place"), /Verified Orders/);
     assert.match(placementNote("return"), /Verified Orders/);
     assert.equal(ORDER_PLACED, "Order(s) Placed");

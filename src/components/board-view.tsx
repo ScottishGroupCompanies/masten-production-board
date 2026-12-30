@@ -59,6 +59,9 @@ import { cardMatchesSearch, firstVisibleListId, type CardSearchFilters } from "@
 import { isExactWorkOrderMatch, rankWorkOrderMatches } from "@/lib/search-rank";
 import type { BoardCard, BoardData, CardDetail } from "@/lib/board-types";
 import { frontMaterialLines } from "@/lib/stock";
+import { mayBeStackedFrame } from "@/lib/stacked-frame";
+import { metalHereLabel } from "@/lib/metal-frame";
+import { StackedFrameWarning } from "@/components/stacked-frame-warning";
 import { formatShopDate, initials } from "@/lib/format";
 import { samePhoneNumber } from "@/lib/phones";
 
@@ -824,11 +827,12 @@ function CardFace({
             <span className="min-w-0 truncate text-zinc-500">
               {faceKindLabel(line.kind)} <span className="font-medium text-zinc-800">{line.itemCode}</span>
             </span>
-            <span className={`shrink-0 font-medium ${statusTone(line.stockStatus)}`}>{statusShort(line.stockStatus)}</span>
+            <span className={`shrink-0 font-medium ${statusTone(line.stockStatus)}`}>{metalHereLabel(line.stockStatus, line.metal) ?? statusShort(line.stockStatus)}</span>
           </li>
         ))}
       </ul>
       <div className="mt-2 flex flex-wrap items-center gap-1">
+        {mayBeStackedFrame(card.materials) ? <StackedFrameWarning compact /> : null}
         {exactMatch ? (
           <span className="rounded-full bg-[#1c2b26] px-2 py-0.5 text-[11px] font-semibold text-white">
             Exact match

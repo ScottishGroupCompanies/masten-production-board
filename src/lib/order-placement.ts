@@ -4,18 +4,37 @@ import { PACK_KINDS } from "./stock";
 
 export { NEW_WORK_ORDERS, ORDER_PLACED, VERIFIED_ORDERS };
 
-export type PlacementLine = { kind: string; stockStatus: string };
+export type PlacementLine = {
+  kind: string;
+  stockStatus: string;
+  /** In Stock pull mark. Counts as covered even though the stock status stays In Stock. */
+  pulled?: boolean;
+};
+
+function isPack(kind: string): boolean {
+  return PACK_KINDS.has(kind as MaterialKind);
+}
+
+function isOrdered(status: string): boolean {
+  return status === "ordered" || status === "backorder";
+}
 
 /**
- * Glass and foam are never ordered per job. Everything else must be Order Placed,
- * Backorder, In Stock, Here, or another in-shop status.
- * To Order, Pending, and "Discontinued – not in stock, needs attention" block the move.
+ * Covered without being ordered: In Stock, Pulled, Here, customer-provided,
+ * joined/chop, and the other in-shop statuses. Glass and foam are bought in packs.
+ * Pending and discontinued-attention still block the move.
  */
-export function materialAccounted(line: PlacementLine): boolean {
-  if (PACK_KINDS.has(line.kind as MaterialKind)) return true;
+export function materialCovered(line: PlacementLine): boolean {
+  if (isPack(line.kind)) return true;
+  if (line.pulled) return true;
   if (line.stockStatus === "discontinued_attention" || line.stockStatus === "needs_human_check") return false;
-  const bucket = statusBucket(line.stockStatus);
-  return bucket === "in_house" || bucket === "on_order";
+  return statusBucket(line.stockStatus) === "in_house";
+}
+
+/** Ordered, backordered, or otherwise already covered. */
+export function materialAccounted(line: PlacementLine): boolean {
+  if (isOrdered(line.stockStatus)) return true;
+  return materialCovered(line);
 }
 
 export function placementDecision(args: {
@@ -23,8 +42,8 @@ export function placementDecision(args: {
   autoOrderPlaced: boolean;
   lines: PlacementLine[];
 }): "place" | "return" | "stay" {
-  const ready = args.lines.length > 0 && args.lines.every(materialAccounted);
   const blocked = args.lines.some((line) => !materialAccounted(line));
+  const ready = args.lines.length > 0 && args.lines.every(materialAccounted);
   if (isVerifiedOrdersList(args.listName) && ready) return "place";
   if (args.listName === ORDER_PLACED && args.autoOrderPlaced && blocked) return "return";
   return "stay";
@@ -32,7 +51,7 @@ export function placementDecision(args: {
 
 export function placementNote(decision: "place" | "return"): string {
   if (decision === "place") {
-    return `Every material is Order Placed, in stock, here, or is glass or foam (bought in packs, not per job). Moved from ${VERIFIED_ORDERS} to ${ORDER_PLACED}.`;
+    return `Every material is Order Placed, Backorder, in stock, pulled, here, or otherwise covered. Moved from ${VERIFIED_ORDERS} to ${ORDER_PLACED}.`;
   }
   return `A material is To Order, Pending, or discontinued and not in stock. Moved back from ${ORDER_PLACED} to ${VERIFIED_ORDERS}.`;
 }

@@ -204,13 +204,13 @@ export async function upsertOrder(body: unknown) {
     if (match) {
       let input = toInput(data, piece, true);
       if (!piece.materials && input.materials) {
-        const rows = await all<{ kind: string; item_code: string; vendor: string; stock_status: string }>(
-          "select kind, item_code, vendor, stock_status from material_lines where card_id = ?",
+        const rows = await all<{ kind: string; item_code: string; vendor: string; stock_status: string; description: string }>(
+          "select kind, item_code, vendor, stock_status, description from material_lines where card_id = ?",
           [match.id],
         );
         const kept = rows
           .filter((row) => !isFilletKind(row.kind))
-          .map((row) => ({ kind: row.kind, itemCode: row.item_code, vendor: row.vendor, stockStatus: row.stock_status }));
+          .map((row) => ({ kind: row.kind, itemCode: row.item_code, vendor: row.vendor, stockStatus: row.stock_status, description: row.description }));
         input = {
           ...input,
           materials: [...kept, ...input.materials.filter((line) => isFilletKind(line.kind))],

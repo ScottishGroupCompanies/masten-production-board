@@ -99,6 +99,10 @@ export async function createManualOrderLine(input: ManualOrderWrite, actor: Acto
       now,
     ],
   );
+  if (row.workOrderNumber) {
+    const { reconcilePlacementForWorkOrder } = await import("./writes");
+    await reconcilePlacementForWorkOrder(row.workOrderNumber, actor);
+  }
   return id;
 }
 
@@ -124,12 +128,16 @@ export async function toggleManualOrderLine(id: string, actor: Actor): Promise<v
       "update manual_order_lines set stock_status = ?, prior_status = null, ordered_by = null, ordered_at = null, updated_at = ? where id = ?",
       [line.prior_status || "not_in_stock", now, id],
     );
-    return;
+  } else {
+    await run(
+      "update manual_order_lines set stock_status = 'ordered', prior_status = ?, ordered_by = ?, ordered_at = ?, updated_at = ? where id = ?",
+      [line.stock_status, actor.name, now, now, id],
+    );
   }
-  await run(
-    "update manual_order_lines set stock_status = 'ordered', prior_status = ?, ordered_by = ?, ordered_at = ?, updated_at = ? where id = ?",
-    [line.stock_status, actor.name, now, now, id],
-  );
+  if (line.work_order_number.trim()) {
+    const { reconcilePlacementForWorkOrder } = await import("./writes");
+    await reconcilePlacementForWorkOrder(line.work_order_number, actor);
+  }
 }
 
 export async function listManualOrderHistory(): Promise<ManualOrderRow[]> {
@@ -152,12 +160,20 @@ export async function setManualOrderStatus(id: string, status: string, actor: Ac
     "update manual_order_lines set stock_status = ?, ordered_by = coalesce(ordered_by, ?), ordered_at = coalesce(ordered_at, ?), updated_at = ? where id = ?",
     [parsed, actor.name, now, now, id],
   );
+  if (line.work_order_number.trim()) {
+    const { reconcilePlacementForWorkOrder } = await import("./writes");
+    await reconcilePlacementForWorkOrder(line.work_order_number, actor);
+  }
 }
 
-export async function removeManualOrderLine(id: string): Promise<void> {
-  const line = await get<{ id: string }>("select id from manual_order_lines where id = ?", [id]);
+export async function removeManualOrderLine(id: string, actor?: Actor): Promise<void> {
+  const line = await get<{ id: string; work_order_number: string }>("select id, work_order_number from manual_order_lines where id = ?", [id]);
   if (!line) throw new CardError("Manual order line not found.", 404);
   await run("delete from manual_order_lines where id = ?", [id]);
+  if (actor && line.work_order_number.trim()) {
+    const { reconcilePlacementForWorkOrder } = await import("./writes");
+    await reconcilePlacementForWorkOrder(line.work_order_number, actor);
+  }
 }
 
 export async function lookupWorkOrderCustomer(workOrderNumber: string): Promise<string | null> {

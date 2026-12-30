@@ -20,6 +20,7 @@ import {
   saveQualityExcluded,
   removeCardFile,
   removeMaterial,
+  setMetalFrame,
   renameCardFile,
   saveCard,
   saveCardDates,
@@ -48,6 +49,10 @@ import { boardCardHref, cardBackLink } from "@/lib/card-navigation";
 import { formatAdded, formatShopDate, formatStamp, initials } from "@/lib/format";
 import { formatDimensionDisplay } from "@/lib/dimension-display";
 import { COMPLETED_LIST_NAME } from "@/lib/board-lists";
+import { mayBeStackedFrame } from "@/lib/stacked-frame";
+import { metalHereLabel } from "@/lib/metal-frame";
+import { StackedFrameWarning } from "@/components/stacked-frame-warning";
+import { isFrameKind } from "@/lib/metal-frame";
 import { notifyCardCompleted } from "@/lib/completed-dance";
 
 type Action = { ok: boolean; error?: string };
@@ -61,12 +66,12 @@ function enqueueDateSave(work: () => Promise<void>) {
 const backControlClass =
   "inline-flex shrink-0 items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-sm font-medium text-zinc-900 shadow-sm ring-1 ring-zinc-300 hover:bg-zinc-50";
 
-export function CardBackButton({ onBack }: { onBack?: () => void }) {
+export function CardBackButton({ onBack, label = "Back to board" }: { onBack?: () => void; label?: string }) {
   if (onBack) {
     return (
       <button type="button" onClick={onBack} className={backControlClass}>
         <ArrowLeft className="size-4" aria-hidden />
-        Back to board
+        {label}
       </button>
     );
   }
@@ -74,7 +79,7 @@ export function CardBackButton({ onBack }: { onBack?: () => void }) {
   return (
     <Link href={link.href} replace={link.replace} className={backControlClass}>
       <ArrowLeft className="size-4" aria-hidden />
-      Back to board
+      {label}
     </Link>
   );
 }
@@ -85,12 +90,14 @@ export function CardDetailView({
   canEdit,
   onOpenCard,
   onBackToBoard,
+  backLabel,
 }: {
   card: CardDetail;
   board: BoardData;
   canEdit: boolean;
   onOpenCard?: (id: string) => void;
   onBackToBoard?: () => void;
+  backLabel?: string;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -195,7 +202,7 @@ export function CardDetailView({
     <div className="h-full overflow-y-auto bg-[#f6f3ec] text-zinc-900">
       <div className={`relative flex items-center justify-center bg-[#e4e6e9] ${cover ? "h-72 sm:h-96" : "h-16"}`}>
         <div className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-3.5rem)] items-center gap-2">
-          <CardBackButton onBack={onBackToBoard} />
+          <CardBackButton onBack={onBackToBoard} label={backLabel} />
           <label className="min-w-0">
             <span className="sr-only">{canEdit ? "Move to list" : "List"}</span>
             <select
@@ -234,6 +241,7 @@ export function CardDetailView({
             {card.overdue ? <span className="rounded-full bg-red-700 px-2 py-1 text-xs font-semibold text-white">Overdue {formatShopDate(card.dueDate)}</span> : null}
           </div>
         </div>
+        {mayBeStackedFrame(card.materials) ? <StackedFrameWarning /> : null}
         <PhoneSummary card={card} />
         {card.lifesaverNote ? <p className="text-xs text-zinc-500">{card.lifesaverNote}</p> : null}
         {card.listName === COMPLETED_LIST_NAME && (canEdit || card.wentThroughRedo || card.qualityExcluded) ? (
@@ -472,6 +480,7 @@ export function CardDetailView({
                 line={line}
                 onChange={(status) => act(() => changeMaterialStatus(line.id, status, card.id))}
                 onEdit={(input) => act(() => editMaterial(card.id, line.id, input))}
+                onMetal={canEdit && isFrameKind(line.kind) ? (metal) => act(() => setMetalFrame(card.id, line.id, metal), metal ? "Marked metal" : "Marked not metal") : undefined}
                 onRemove={canEdit ? () => act(() => removeMaterial(card.id, line.id), "Removed") : undefined}
               />
             ))}
@@ -868,13 +877,16 @@ function MaterialRow({
   line,
   onChange,
   onEdit,
+  onMetal,
   onRemove,
 }: {
   line: MaterialView;
   onChange: (status: string) => void;
   onEdit: (input: { itemCode: string; vendor: string; kind: string }) => void;
+  onMetal?: (metal: boolean) => void;
   onRemove?: () => void;
 }) {
+  const metalLabel = metalHereLabel(line.stockStatus, line.metal);
   return (
     <div className="grid min-w-0 gap-2 rounded-lg border border-zinc-200 p-2 sm:grid-cols-2">
       <select aria-label="Kind" defaultValue={line.kind} className="h-10 rounded-md border border-zinc-300 bg-white px-2 text-sm" onChange={(event) => onEdit({ kind: event.target.value, itemCode: line.itemCode, vendor: line.vendor })}>
@@ -882,9 +894,19 @@ function MaterialRow({
       </select>
       <Input aria-label="Item code" defaultValue={line.itemCode} className="h-10 border-zinc-300 bg-white" onBlur={(event) => { if (event.target.value !== line.itemCode) onEdit({ kind: line.kind, itemCode: event.target.value, vendor: line.vendor }); }} />
       <Input aria-label="Vendor" defaultValue={line.vendor} placeholder="Vendor" className="h-10 border-zinc-300 bg-white" onBlur={(event) => { if (event.target.value !== line.vendor) onEdit({ kind: line.kind, itemCode: line.itemCode, vendor: event.target.value }); }} />
+      {line.description ? <p className="text-sm text-zinc-600 sm:col-span-2">{line.description}</p> : null}
       <select aria-label={`${kindLabel(line.kind)} status`} value={line.stockStatus} onChange={(event) => onChange(event.target.value)} className="h-10 rounded-md border border-zinc-300 bg-white px-2 text-sm sm:col-span-2">
         <StatusOptions />
       </select>
+      {metalLabel ? <p className="text-sm font-medium text-emerald-800 sm:col-span-2">{metalLabel}</p> : null}
+      {onMetal ? (
+        <label className="flex items-center gap-2 text-sm text-zinc-800 sm:col-span-2">
+          <Switch checked={line.metal} onCheckedChange={(checked) => onMetal(Boolean(checked))} aria-label="Metal frame" />
+          Metal frame
+        </label>
+      ) : line.metal && isFrameKind(line.kind) ? (
+        <p className="text-sm text-zinc-600 sm:col-span-2">Metal frame</p>
+      ) : null}
       {onRemove ? (
         <Button type="button" variant="ghost" className="text-zinc-800 sm:col-span-2 sm:justify-self-start" onClick={onRemove}>Remove</Button>
       ) : null}

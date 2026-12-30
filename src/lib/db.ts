@@ -305,7 +305,9 @@ CREATE TABLE IF NOT EXISTS material_lines (
   stock_status TEXT NOT NULL,
   prior_status TEXT,
   ordered_by TEXT,
-  ordered_at TEXT
+  ordered_at TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  metal_override INTEGER
 );
 CREATE TABLE IF NOT EXISTS notes (
   id TEXT PRIMARY KEY,
@@ -613,6 +615,8 @@ export async function migrate(): Promise<void> {
   await addColumnIfMissing("material_lines", "prior_status", "prior_status TEXT");
   await addColumnIfMissing("material_lines", "ordered_by", "ordered_by TEXT");
   await addColumnIfMissing("material_lines", "ordered_at", "ordered_at TEXT");
+  await addColumnIfMissing("material_lines", "description", "description TEXT NOT NULL DEFAULT ''");
+  await addColumnIfMissing("material_lines", "metal_override", "metal_override INTEGER");
   // Lines marked ordered before ordered_at was kept. Prefer the card's last update.
   await run(
     `update material_lines

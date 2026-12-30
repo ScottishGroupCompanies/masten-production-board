@@ -130,7 +130,7 @@ export async function toggleManualOrdered(id: string) {
 export async function removeManualOrder(id: string) {
   const user = await requireWriter();
   const { removeManualOrderLine } = await import("@/lib/manual-orders");
-  return run(undefined, () => removeManualOrderLine(id));
+  return run(undefined, () => removeManualOrderLine(id, { name: user.name, userId: user.id }));
 }
 
 export async function setReceivingStatus(
@@ -181,6 +181,11 @@ export async function createMaterial(cardId: string, input: { kind: string; item
 export async function editMaterial(cardId: string, materialId: string, input: { itemCode: string; vendor: string; kind: string }) {
   const user = await requireWriter();
   return run(cardId, () => writes.updateMaterial(materialId, input, { name: user.name, userId: user.id }));
+}
+
+export async function setMetalFrame(cardId: string, materialId: string, metal: boolean) {
+  const user = await requireWriter();
+  return run(cardId, () => writes.setMetalOverride(materialId, metal, { name: user.name, userId: user.id }));
 }
 
 export async function removeMaterial(cardId: string, materialId: string) {

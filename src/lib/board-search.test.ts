@@ -5,7 +5,7 @@ import { cardMatchesQuery, cardMatchesSearch, firstVisibleListId, materialCodeMa
 import type { BoardCard, MaterialView } from "./board-types";
 
 function line(kind: MaterialKind, itemCode: string, stockStatus: StockStatus = "in_stock"): MaterialView {
-  return { id: `${kind}-${itemCode}`, kind, itemCode, vendor: "", stockStatus, position: 0 };
+  return { id: `${kind}-${itemCode}`, kind, itemCode, vendor: "", stockStatus, position: 0, description: "", metalOverride: null, metal: false };
 }
 
 function card(overrides: Partial<BoardCard> = {}): BoardCard {
