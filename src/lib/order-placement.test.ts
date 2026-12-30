@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { placementDecision } from "./order-placement";
 
 describe("verified orders placement", () => {
-  test("moves only when at least one line is ordered and nothing is left uncovered", () => {
+  test("moves when every line is ordered, backordered, or otherwise covered", () => {
     assert.equal(
       placementDecision({
         listName: "Verified Orders",
@@ -23,6 +23,18 @@ describe("verified orders placement", () => {
         lines: [
           { kind: "frame", stockStatus: "in_stock" },
           { kind: "top_mat", stockStatus: "here" },
+          { kind: "backing", stockStatus: "in_stock" },
+        ],
+      }),
+      "place",
+    );
+    assert.equal(
+      placementDecision({
+        listName: "Verified Orders",
+        autoOrderPlaced: false,
+        lines: [
+          { kind: "frame", stockStatus: "in_stock" },
+          { kind: "top_mat", stockStatus: "needs_human_check" },
         ],
       }),
       "stay",

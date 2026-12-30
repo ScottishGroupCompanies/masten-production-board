@@ -276,7 +276,7 @@ describe("order placed move", () => {
           { kind: "glazing", stockStatus: "in_stock" },
         ],
       }),
-      "stay",
+      "place",
     );
     assert.match(placementNote("place"), /Verified Orders/);
     assert.match(placementNote("return"), /Verified Orders/);

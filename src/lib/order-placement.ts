@@ -43,8 +43,7 @@ export function placementDecision(args: {
   lines: PlacementLine[];
 }): "place" | "return" | "stay" {
   const blocked = args.lines.some((line) => !materialAccounted(line));
-  const anyOrdered = args.lines.some((line) => isOrdered(line.stockStatus));
-  const ready = args.lines.length > 0 && anyOrdered && args.lines.every(materialAccounted);
+  const ready = args.lines.length > 0 && args.lines.every(materialAccounted);
   if (isVerifiedOrdersList(args.listName) && ready) return "place";
   if (args.listName === ORDER_PLACED && args.autoOrderPlaced && blocked) return "return";
   return "stay";
@@ -52,7 +51,7 @@ export function placementDecision(args: {
 
 export function placementNote(decision: "place" | "return"): string {
   if (decision === "place") {
-    return `Every material that needed ordering is Order Placed, and the rest are in stock, pulled, here, or otherwise covered. Moved from ${VERIFIED_ORDERS} to ${ORDER_PLACED}.`;
+    return `Every material is Order Placed, Backorder, in stock, pulled, here, or otherwise covered. Moved from ${VERIFIED_ORDERS} to ${ORDER_PLACED}.`;
   }
   return `A material is To Order, Pending, or discontinued and not in stock. Moved back from ${ORDER_PLACED} to ${VERIFIED_ORDERS}.`;
 }
